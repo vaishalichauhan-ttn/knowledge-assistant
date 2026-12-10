@@ -1,0 +1,40 @@
+# Decisions
+
+## Python 3.12 with uv
+
+Python is pinned to 3.12 (`requires-python`). `uv` manages the environment and `uv.lock` is committed
+so local and container installs resolve identical versions. Docker installs with
+`uv sync --frozen --no-dev`, which fails if the lockfile is out of date.
+
+## FastAPI and Uvicorn
+
+FastAPI provides async request handling suited to async Ollama embedding calls. Uvicorn serves the
+HTTP API.
+
+## PostgreSQL 16 + pgvector hybrid index
+
+The knowledge index lives in PostgreSQL instead of a local JSON vector file:
+
+- **Identity and ACL** metadata on `documents.team` (`all`, `hr`, `finance`).
+- **Citable sections** on `document_sections` with sanitized Markdown bodies.
+- **Keyword** search via English `tsvector` + GIN (`sections_keyword_gin`).
+- **Semantic** search via fixed **768-dimensional** `vector` columns and exact cosine distance for the
+  assessment corpus (no ANN index required).
+
+Each successful ingestion publishes a full snapshot (delete + insert) and updates a single
+`index_metadata` row with build UUID, model tag, model digest, and counts.
+
+## Ollama embeddings
+
+The default model is `nomic-embed-text`. Ingestion calls `POST /api/embed` with batched inputs
+(`truncate=false`), prefixes document text with `search_document:`, and records the model digest from
+`POST /api/show` so tag changes without digest bumps are detectable.
+
+## Docker
+
+- `python:3.12-slim` base; `uv` is copied from its official image.
+- Dependencies install before application code for layer caching.
+- The container runs as a non-root user (UID 10001).
+- Compose publishes the API on `127.0.0.1:8000` and PostgreSQL on `127.0.0.1:5432`.
+- The `ingest` service uses profile `ingest` so `docker compose up api` does not run indexing.
+- `.dockerignore` excludes secrets, caches, tests, and generated `data/` from the build context.

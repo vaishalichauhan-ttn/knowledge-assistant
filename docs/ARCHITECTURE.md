@@ -1,0 +1,53 @@
+# Architecture
+
+## Repository layout
+
+```text
+.
+├── src/knowledge_assistant/
+│   ├── main.py                 # FastAPI app
+│   ├── config.py               # DATABASE_URL, OLLAMA_* settings
+│   ├── providers.py            # Ollama embedding adapter + test doubles
+│   ├── security.py             # Caller team authorization for retrieval
+│   ├── api/routes.py           # REST routes (GET /health)
+│   ├── ingestion/
+│   │   ├── parser.py           # Front matter, versioning, section split, sanitize
+│   │   ├── sanitizer.py        # Prompt-injection pattern removal (fixture scope)
+│   │   └── pipeline.py         # CLI: lock → parse → embed → publish → probes
+│   ├── retrieval/
+│   │   └── store.py            # PostgreSQL bootstrap, publish, hybrid smoke queries
+│   ├── migrations/
+│   │   └── 001_knowledge_index.sql
+│   ├── agent/                  # (reserved)
+│   └── mcp/                    # (reserved)
+├── sample_docs/                # Assessment corpus (not in Git until supplied)
+├── data/                       # Generated runtime data (ignored by Git)
+├── tests/{unit,integration}/
+├── evaluation/                 # Questions, answer key (outside corpus mount)
+├── docs/
+├── pyproject.toml, uv.lock, Dockerfile, compose.yaml
+```
+
+## Runtime
+
+| Service | Role |
+|---|---|
+| `api` | Uvicorn on `127.0.0.1:8000`; public `GET /health`. |
+| `db` | PostgreSQL 16 + pgvector; named volume `pgdata`. |
+| `pgadmin` | Web UI on `127.0.0.1:5050` (`profiles: tools`); pre-registers server `db`. |
+| `ingest` | One-off index build (`profiles: ingest`); mounts `./sample_docs` → `/corpus`. |
+
+## Index (Spec 02)
+
+Three application tables: `documents`, `document_sections`, `index_metadata` (singleton row per
+database). Publication replaces the snapshot inside one transaction after embeddings are validated.
+An advisory lock prevents concurrent writers.
+
+Hybrid retrieval at the database layer (Spec 03 extends this):
+
+- **Keyword:** `websearch_to_tsquery('english', …)` on weighted `tsvector` (title/headings A, body B).
+- **Vector:** exact cosine distance `embedding <=> query` over authorized teams.
+- **Fusion:** reciprocal rank fusion (k=60) with stable ID tie-breaks.
+
+Authorization: General callers match `team = all` only; HR matches `all` + `hr`; Finance matches
+`all` + `finance`.
