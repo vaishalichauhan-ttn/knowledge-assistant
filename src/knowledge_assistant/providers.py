@@ -316,6 +316,9 @@ def _assess_system_prompt(evidence_count: int) -> str:
         "You answer employee questions using only the numbered passages. "
         "Every fact in the answer must be supported by cited passage numbers. "
         "High retrieval relevance or references to other policies are insufficient. "
+        "Passages that only say a topic is covered elsewhere do not support an answer. "
+        "Prefer the dedicated policy or holiday-list section over general handbook material "
+        "when both contain relevant facts. "
         f"Valid passage numbers are integers from 1 to {evidence_count}. "
         "Reply with JSON only. When supported: "
         '{"supported": true, "answer": "...", "evidence_ids": [1, 3]}. '

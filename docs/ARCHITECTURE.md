@@ -22,15 +22,16 @@
 │   │   ├── store.py            # PostgreSQL bootstrap, publish, hybrid search + hydration
 │   │   ├── service.py          # Authorized search, section lookup, source listing
 │   │   └── ranking.py          # Cross-encoder reranking + test doubles
-│   ├── evaluation/             # Retrieval-only CLI + assessment loader
+│   ├── evaluation/             # Retrieval CLI (Spec 03) + suite runner (Spec 09)
+│   │   └── EVALUATION/         # test_questions_all.md, grading YAML (outside corpus)
 │   ├── migrations/
 │   │   └── 001_knowledge_index.sql
 │   ├── agent/                  # LangGraph answer workflow (Spec 06)
 │   └── mcp/                    # (reserved)
-├── sample_docs/                # Assessment corpus (not in Git until supplied)
+├── sample_docs/                # Assessment Markdown corpus (ingestion input)
 ├── data/                       # Generated runtime data (ignored by Git)
 ├── tests/{unit,integration}/
-├── evaluation/                 # Questions, answer key (outside corpus mount)
+├── evaluation_report/          # Suite run logs: report.md, summary.json (gitignored)
 ├── docs/
 ├── pyproject.toml, uv.lock, Dockerfile, compose.yaml
 ```
@@ -42,7 +43,7 @@
 | `api` | Uvicorn on `127.0.0.1:8000`; public `GET /health`, bearer-protected `POST /ask`. |
 | `db` | PostgreSQL 16 + pgvector; named volume `pgdata`. |
 | `pgadmin` | Web UI on `127.0.0.1:5050` (`profiles: tools`); pre-registers server `db`. |
-| `ingest` | One-off index build (`profiles: ingest`); mounts `./sample_docs` → `/corpus`. |
+| `ingest` | One-off index build (`profiles: ingest`); corpus from image `/app/sample_docs` (see Dockerfile). |
 
 ## Index (Spec 02)
 

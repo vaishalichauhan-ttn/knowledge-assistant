@@ -6,8 +6,6 @@ from collections.abc import Awaitable, Callable
 
 from langgraph.graph import END, StateGraph
 
-from knowledge_assistant.agent.progress import ProgressCallback, progress_callback_scope
-
 from knowledge_assistant.agent.nodes import (
     NodeDependencies,
     assess_branch,
@@ -19,6 +17,7 @@ from knowledge_assistant.agent.nodes import (
     refuse_node,
     rewrite_branch,
 )
+from knowledge_assistant.agent.progress import ProgressCallback, progress_callback_scope
 from knowledge_assistant.agent.state import GraphState, initial_state
 from knowledge_assistant.api.answer import ABSTAIN_ANSWER, AnswerHandler, AnswerResult
 from knowledge_assistant.auth.policy import CallerTeam

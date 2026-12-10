@@ -1,4 +1,4 @@
-"""Spec 03 retrieval-only CLI.
+"""Evaluation CLIs (Spec 03 retrieval + Spec 09 HTTP/MCP suite).
 
-Loads ``evaluation/retrieval_assessment.yaml``; answer keys never go to embedding or rerank models.
+Answer keys under ``evaluation/test_criteria/`` are never sent to embedding, rerank, or chat models.
 """

@@ -13,5 +13,6 @@ __pycache__/
 
 # Generated index and local runtime data
 data/*
+evaluation_report/
 !data/.gitkeep
 *.gitkeep

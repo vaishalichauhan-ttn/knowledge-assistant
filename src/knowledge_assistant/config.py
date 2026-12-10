@@ -37,6 +37,12 @@ class Settings(BaseSettings):
     chat_model: str = Field(default="", alias="CHAT_MODEL")
     groq_api_key: str = Field(default="", alias="GROQ_API_KEY")
     chat_timeout_seconds: float = Field(default=20.0, alias="CHAT_TIMEOUT_SECONDS")
+    langsmith_api_key: str = Field(default="", alias="LANGSMITH_API_KEY")
+    langsmith_tracing: bool = Field(default=False, alias="LANGSMITH_TRACING")
+    langsmith_project: str = Field(
+        default="knowledge-assistant",
+        alias="LANGSMITH_PROJECT",
+    )
 
     @field_validator("chat_provider")
     @classmethod

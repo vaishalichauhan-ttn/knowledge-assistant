@@ -7,6 +7,8 @@ from pathlib import Path
 
 import yaml
 
+from knowledge_assistant.evaluation.fixtures import FIXTURES_DIR
+
 
 @dataclass(frozen=True, slots=True)
 class SectionRef:
@@ -23,7 +25,7 @@ class RetrievalCase:
 
 
 def default_assessment_path() -> Path:
-    return Path(__file__).resolve().parents[3] / "evaluation" / "retrieval_assessment.yaml"
+    return FIXTURES_DIR / "retrieval_assessment.yaml"
 
 
 def load_retrieval_cases(path: Path | None = None) -> list[RetrievalCase]:

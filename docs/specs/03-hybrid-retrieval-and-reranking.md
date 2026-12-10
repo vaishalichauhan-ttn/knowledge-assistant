@@ -13,7 +13,7 @@
 | `providers.py` | Add query embedding to the existing Ollama adapter or reuse its underlying batch transport. Apply the query prefix exactly once. |
 | `retrieval/ranking.py` | Batch-score query/section pairs using the local reranker. Keep scoring separate from SQL and reuse the existing RRF implementation. |
 | `security.py` | Reuse the team mapping. If the old Finance fallback exists, correct it here and add a regression test. |
-| `evaluation/`, `tests/`, `docs/` | Provide a retrieval-only runner, automated tests, measured results, and setup instructions. |
+| `src/knowledge_assistant/evaluation/`, `tests/`, `docs/` | Provide a retrieval-only runner, automated tests, measured results, and setup instructions. Grading YAML lives in `evaluation/test_criteria/`. |
 
 Use the three Spec 02 tables as published. This feature needs no schema migration or re-ingestion. Inspect the checkout first: smoke helpers and some fixes may already exist. Keep the ingestion CLI and its tests working.
 

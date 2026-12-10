@@ -72,7 +72,7 @@ async def handle_search_knowledge(query: str) -> dict[str, object]:
         raise McpToolExecutionError(MCP_UNAVAILABLE_MESSAGE)
 
     try:
-        supported = await select_supported_evidence(runtime.assessor, trimmed, evidence)
+        supported = await select_supported_evidence(runtime.assessor, caller, trimmed, evidence)
     except EvidenceAssessmentInvalidOutput as exc:
         logger.warning("MCP search assess invalid output")
         raise McpToolExecutionError(MCP_TOOL_EXECUTION_MESSAGE) from exc

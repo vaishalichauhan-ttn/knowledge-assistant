@@ -8,17 +8,18 @@ from typing import Literal
 
 from pydantic import ValidationError
 
+from knowledge_assistant.agent.answer_policy import evidence_for_assessment
 from knowledge_assistant.agent.assessment import (
     EvidenceAssessmentError,
     EvidenceAssessmentInvalidOutput,
     assess_evidence_support,
 )
 from knowledge_assistant.agent.errors import AnswerWorkflowError
-from knowledge_assistant.agent.progress import emit_progress
 from knowledge_assistant.agent.evidence import (
     citations_from_evidence_ids,
     merge_attempt_evidence,
 )
+from knowledge_assistant.agent.progress import emit_progress
 from knowledge_assistant.agent.schemas import RewriteDecision, RouteDecision
 from knowledge_assistant.agent.state import GraphState
 from knowledge_assistant.api.answer import ABSTAIN_ANSWER, AnswerResult
@@ -121,12 +122,18 @@ def make_assess_node(deps: NodeDependencies):
         await _check_cancelled()
         await emit_progress("assessing")
         evidence = _assessment_evidence(state)
-        if not evidence:
+        eligible = evidence_for_assessment(
+            state["caller"],
+            state["original_question"],
+            evidence,
+        )
+        if not eligible:
             return GraphState()
 
         try:
             decision = await assess_evidence_support(
                 deps.chat,
+                state["caller"],
                 state["original_question"],
                 evidence,
             )
@@ -138,7 +145,7 @@ def make_assess_node(deps: NodeDependencies):
         if decision is None or not decision.supported:
             return GraphState()
 
-        citations = citations_from_evidence_ids(evidence, decision.evidence_ids)
+        citations = citations_from_evidence_ids(eligible, decision.evidence_ids)
         return GraphState(
             result=AnswerResult(answer=decision.answer.strip(), citations=citations),
             done=True,

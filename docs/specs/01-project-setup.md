@@ -21,7 +21,7 @@ secure-knowledge-assistant/
 ├── tests/
 │   ├── unit/
 │   └── integration/
-├── evaluation/
+├── evaluation_report/
 ├── docs/
 │   ├── README.md
 │   ├── ARCHITECTURE.md
@@ -47,7 +47,8 @@ secure-knowledge-assistant/
 | `sample_docs/` | Source documents used for ingestion. |
 | `data/` | Generated index and local runtime data, ignored by Git. |
 | `tests/` | Unit and integration tests. |
-| `evaluation/` | Assessment questions, answer key, and evaluation runner. |
+| `src/knowledge_assistant/evaluation/` | Retrieval CLI, suite runner, and `EVALUATION/` grading fixtures. |
+| `evaluation_report/` | Generated suite run reports (local, gitignored). |
 | `docs/` | All project documentation, including the README and feature specs. |
 | `.cursor/` | Project rules, skills, and commands for Cursor. |
 

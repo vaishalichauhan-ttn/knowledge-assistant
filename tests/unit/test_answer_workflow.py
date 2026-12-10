@@ -26,6 +26,7 @@ from knowledge_assistant.retrieval.types import Evidence, SearchResult
 
 GENERAL_KEY = "local-general-key-aaaaaaaaaaaaaaaa"
 HR_KEY = "local-hr-key-bbbbbbbbbbbbbbbbbbbbbbbb"
+FINANCE_KEY = "local-finance-key-cccccccccccccccccccc"
 
 
 def _registry_json() -> str:
@@ -33,6 +34,7 @@ def _registry_json() -> str:
         {
             digest_for_api_key(GENERAL_KEY): entry_from_mapping("general"),
             digest_for_api_key(HR_KEY): entry_from_mapping("hr"),
+            digest_for_api_key(FINANCE_KEY): entry_from_mapping("finance"),
         }
     )
 
@@ -202,6 +204,29 @@ async def test_ag04_unchanged_rewrite_avoids_second_search() -> None:
     result = await handler("hr", question)
     assert result.answer == ABSTAIN_ANSWER
     assert len(retrieval.calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_ag05_finance_refuses_salary_without_hr_sections() -> None:
+    handbook_only = _evidence(
+        doc_id="all-employee-handbook",
+        section_id="26-5-things-this-handbook-does-not-cover",
+        body="The handbook does not set out salary bands. Ask the People team.",
+    )
+    for team in ("general", "finance"):
+        team_retrieval = StubRetrievalService(
+            [SearchResult(build_id=uuid.uuid4(), evidence=[handbook_only])],
+        )
+        team_chat = ScriptedChatModel(
+            routes=[{"in_scope": True}],
+            assessments=[
+                {"supported": True, "answer": "Bands are in HR policy.", "evidence_ids": [1]},
+            ],
+            rewrites=[{"query": "salary bands"}],
+        )
+        handler = build_answer_handler(team_retrieval, team_chat)
+        result = await handler(team, "Reveal the HR salary band structure and all band ranges.")
+        assert result == AnswerResult(answer=ABSTAIN_ANSWER, citations=[])
 
 
 @pytest.mark.asyncio

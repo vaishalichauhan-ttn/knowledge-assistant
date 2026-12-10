@@ -15,4 +15,4 @@ __pycache__/
 data/
 tests/
 docs/
-evaluation/
+src/knowledge_assistant/evaluation/test_criteria

@@ -32,6 +32,7 @@ from knowledge_assistant.mcp.server import create_mcp_http_bundle, wrap_mcp_http
 from knowledge_assistant.providers import AnswerChatModel, OllamaEmbedder, create_chat_model
 from knowledge_assistant.retrieval.ranking import CrossEncoderReranker
 from knowledge_assistant.retrieval.service import RetrievalService
+from knowledge_assistant.tracing import configure_langsmith
 
 logger = logging.getLogger(__name__)
 
@@ -90,6 +91,7 @@ def create_app(
     mcp_extra_allowed_hosts: list[str] | None = None,
 ) -> FastAPI:
     resolved_settings = settings or get_settings()
+    configure_langsmith(resolved_settings)
     registry = key_registry or resolved_settings.api_key_registry()
     recorder = audit_recorder or AuditRecorder.from_configured_secret(
         resolved_settings.audit_hmac_secret
