@@ -13,6 +13,16 @@ dependencies = [
     "uvicorn>=0.34,<1",
 ]
 
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/knowledge_assistant"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"src/knowledge_assistant/migrations" = "knowledge_assistant/migrations"
+
 [dependency-groups]
 dev = [
     "httpx>=0.28,<1",
@@ -20,10 +30,13 @@ dev = [
     "pytest>=8,<9",
     "ruff>=0.9,<1",
 ]
+# Optional cross-encoder for live retrieval and ``uv run python -m knowledge_assistant.evaluation``.
+retrieval = [
+    "sentence-transformers>=3.4,<4",
+]
 
 [tool.uv]
-# Application code runs from src/ directly; the project is not packaged or installed.
-package = false
+package = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

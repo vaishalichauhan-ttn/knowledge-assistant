@@ -15,7 +15,10 @@
 │   │   ├── sanitizer.py        # Prompt-injection pattern removal (fixture scope)
 │   │   └── pipeline.py         # CLI: lock → parse → embed → publish → probes
 │   ├── retrieval/
-│   │   └── store.py            # PostgreSQL bootstrap, publish, hybrid smoke queries
+│   │   ├── store.py            # PostgreSQL bootstrap, publish, hybrid search + hydration
+│   │   ├── service.py          # Authorized search, section lookup, source listing
+│   │   └── ranking.py          # Cross-encoder reranking + test doubles
+│   ├── evaluation/             # Retrieval-only CLI + assessment loader
 │   ├── migrations/
 │   │   └── 001_knowledge_index.sql
 │   ├── agent/                  # (reserved)
@@ -43,7 +46,14 @@ Three application tables: `documents`, `document_sections`, `index_metadata` (si
 database). Publication replaces the snapshot inside one transaction after embeddings are validated.
 An advisory lock prevents concurrent writers.
 
-Hybrid retrieval at the database layer (Spec 03 extends this):
+Spec 03 retrieval service (`RetrievalService`):
+
+- Validates caller team and question length before embeddings or SQL.
+- Embeds `search_query: …` once, checks index metadata digest/dimension, then reads keyword and
+  vector candidates inside a repeatable-read snapshot, fuses with RRF, hydrates bodies, reranks with a
+  local cross-encoder, and returns up to five `Evidence` rows.
+
+Hybrid retrieval at the database layer:
 
 - **Keyword:** `websearch_to_tsquery('english', …)` on weighted `tsvector` (title/headings A, body B).
 - **Vector:** exact cosine distance `embedding <=> query` over authorized teams.

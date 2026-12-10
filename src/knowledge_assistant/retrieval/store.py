@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from importlib import resources
@@ -18,6 +18,13 @@ from knowledge_assistant.ingestion.parser import (
     ParsedDocument,
     build_document_embed_text,
     build_heading_path,
+)
+from knowledge_assistant.retrieval.errors import RetrievalError
+from knowledge_assistant.retrieval.types import (
+    Evidence,
+    HydratedCandidate,
+    SearchSnapshot,
+    SourceSummary,
 )
 from knowledge_assistant.security import CallerTeam, authorized_teams_for_caller
 
@@ -341,6 +348,174 @@ def hybrid_search_smoke(
     keyword_hits = keyword_search(conn, caller, query, limit=limit)
     vector_hits = vector_search(conn, caller, query_embedding, limit=limit)
     return reciprocal_rank_fusion(keyword_hits, vector_hits)
+
+
+def _row_to_hydrated(
+    row: dict[str, object],
+    *,
+    fused_score: float,
+    fused_rank: int,
+) -> HydratedCandidate:
+    return HydratedCandidate(
+        doc_id=str(row["doc_id"]),
+        section_id=str(row["section_id"]),
+        title=str(row["title"]),
+        version=str(row["version"]),
+        source_date=row["source_date"],  # type: ignore[arg-type]
+        chapter_heading=str(row["chapter_heading"]),
+        section_heading=str(row["section_heading"]),
+        body=str(row["body"]),
+        fused_score=fused_score,
+        fused_rank=fused_rank,
+    )
+
+
+def hydrate_fused_candidates(
+    conn: psycopg.Connection,
+    caller: CallerTeam,
+    fused: list[tuple[str, str, float]],
+) -> list[HydratedCandidate]:
+    """Load bodies for fused keys; omit rows filtered out by the caller team predicate."""
+    if not fused:
+        return []
+    teams = authorized_teams_for_caller(caller)
+    keys = [(doc_id, section_id) for doc_id, section_id, _score in fused]
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT d.doc_id, d.title, d.version, d.source_date,
+                   s.section_id, s.chapter_heading, s.section_heading, s.body
+            FROM document_sections s
+            JOIN documents d ON d.doc_id = s.doc_id
+            WHERE d.team = ANY(%s)
+              AND (s.doc_id, s.section_id) IN (
+                  SELECT * FROM unnest(%s::text[], %s::text[]) AS t(doc_id, section_id)
+              )
+            """,
+            (
+                list(teams),
+                [doc_id for doc_id, _section_id in keys],
+                [section_id for _doc_id, section_id in keys],
+            ),
+        )
+        rows = {((row["doc_id"], row["section_id"])): row for row in cur.fetchall()}
+
+    hydrated: list[HydratedCandidate] = []
+    for rank, (doc_id, section_id, fused_score) in enumerate(fused, start=1):
+        row = rows.get((doc_id, section_id))
+        if row is None:
+            continue
+        hydrated.append(
+            _row_to_hydrated(
+                row,
+                fused_score=fused_score,
+                fused_rank=rank,
+            )
+        )
+    return hydrated
+
+
+def repeatable_read_snapshot[T](
+    conn: psycopg.Connection,
+    operation: Callable[[psycopg.Connection], T],
+) -> T:
+    # Spec 03 §3.2: keep metadata, branch ranks, and hydrated bodies on one published build.
+    with conn.cursor() as cur:
+        cur.execute("BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+    try:
+        result = operation(conn)
+    except Exception:
+        with conn.cursor() as cur:
+            cur.execute("ROLLBACK")
+        raise
+    with conn.cursor() as cur:
+        cur.execute("COMMIT")
+    return result
+
+
+def read_authorized_search_snapshot(
+    conn: psycopg.Connection,
+    caller: CallerTeam,
+    question: str,
+    query_embedding: Sequence[float],
+    *,
+    branch_limit: int = 20,
+) -> SearchSnapshot:
+    metadata = fetch_metadata(conn)
+    if metadata is None:
+        raise RetrievalError("index", "no published index")
+    keyword_hits = keyword_search(conn, caller, question, limit=branch_limit)
+    vector_hits = vector_search(conn, caller, query_embedding, limit=branch_limit)
+    fused = reciprocal_rank_fusion(keyword_hits, vector_hits)
+    candidates = hydrate_fused_candidates(conn, caller, fused)
+    return SearchSnapshot(
+        build_id=metadata.build_id,
+        keyword_hits=keyword_hits,
+        vector_hits=vector_hits,
+        candidates=candidates,
+    )
+
+
+def fetch_authorized_section(
+    conn: psycopg.Connection,
+    caller: CallerTeam,
+    doc_id: str,
+    section_id: str,
+) -> Evidence | None:
+    teams = authorized_teams_for_caller(caller)
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT d.doc_id, d.title, d.version, d.source_date,
+                   s.section_id, s.chapter_heading, s.section_heading, s.body
+            FROM document_sections s
+            JOIN documents d ON d.doc_id = s.doc_id
+            WHERE s.doc_id = %s
+              AND s.section_id = %s
+              AND d.team = ANY(%s)
+            """,
+            (doc_id, section_id, list(teams)),
+        )
+        row = cur.fetchone()
+    if not row:
+        return None
+    return Evidence(
+        doc_id=str(row["doc_id"]),
+        section_id=str(row["section_id"]),
+        title=str(row["title"]),
+        version=str(row["version"]),
+        source_date=row["source_date"],  # type: ignore[arg-type]
+        chapter_heading=str(row["chapter_heading"]),
+        section_heading=str(row["section_heading"]),
+        body=str(row["body"]),
+    )
+
+
+def list_authorized_sources(
+    conn: psycopg.Connection,
+    caller: CallerTeam,
+) -> list[SourceSummary]:
+    teams = authorized_teams_for_caller(caller)
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT doc_id, title, version, source_date
+            FROM documents
+            WHERE team = ANY(%s)
+            ORDER BY title ASC, doc_id ASC
+            """,
+            (list(teams),),
+        )
+        rows = cur.fetchall()
+    return [
+        SourceSummary(
+            doc_id=str(row["doc_id"]),
+            title=str(row["title"]),
+            version=str(row["version"]),
+            source_date=row["source_date"],  # type: ignore[arg-type]
+        )
+        for row in rows
+    ]
 
 
 def reciprocal_rank_fusion(

@@ -130,6 +130,11 @@ async def _run_ingestion(
 
 HYBRID_BADGE_READERS_DOC_ID = "all-office-holiday-list"
 HYBRID_BADGE_READERS_SECTION_ID = "notes-for-facilities-team"
+# Assessment corpus uses ``all-office-holiday-list``; older fixtures may use shorter slugs.
+_FACILITIES_DOC_IDS = frozenset({"all-office-holiday-list", "holiday-list"})
+_FACILITIES_SECTION_IDS = frozenset(
+    {"notes-for-facilities-team", "facilities-access-on-holidays"}
+)
 
 
 def resolve_teams_for_hits(
@@ -168,7 +173,7 @@ def hybrid_probe_includes_facilities_section(
     fused: list[tuple[str, str, float]],
 ) -> bool:
     return any(
-        doc_id == HYBRID_BADGE_READERS_DOC_ID and section_id == HYBRID_BADGE_READERS_SECTION_ID
+        doc_id in _FACILITIES_DOC_IDS and section_id in _FACILITIES_SECTION_IDS
         for doc_id, section_id, _score in fused
     )
 

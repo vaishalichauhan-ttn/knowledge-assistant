@@ -7,6 +7,7 @@ from typing import Any
 import httpx
 
 from knowledge_assistant.config import EMBED_BATCH_SIZE, EMBEDDING_DIMENSION
+from knowledge_assistant.ingestion.parser import build_query_embed_text
 
 
 class EmbeddingError(RuntimeError):
@@ -26,6 +27,12 @@ class Embedder(ABC):
         """Return (model_tag, digest)."""
         raise NotImplementedError
 
+    async def embed_query(self, query: str) -> list[float]:
+        # Exactly one ``search_query:`` prefix per request (Spec 03 / RET-02).
+        vectors = await self.embed_documents([build_query_embed_text(query)])
+        validate_vectors(vectors)
+        return vectors[0]
+
 
 def _ollama_model_names_match(requested: str, listed: str) -> bool:
     if requested == listed:
@@ -37,6 +44,17 @@ def _ollama_model_names_match(requested: str, listed: str) -> bool:
     if not requested_tag or requested_tag == "latest":
         return not listed_tag or listed_tag == "latest"
     return requested_tag == listed_tag
+
+
+def embedding_index_identity_matches(
+    index_model: str,
+    index_digest: str,
+    embedder_model: str,
+    embedder_digest: str,
+) -> bool:
+    """Digest equality plus Ollama tag names (``:latest`` allowed when base model matches)."""
+    names_match = _ollama_model_names_match(index_model, embedder_model)
+    return names_match and index_digest == embedder_digest
 
 
 def validate_vectors(vectors: list[list[float]], *, section_refs: list[str] | None = None) -> None:

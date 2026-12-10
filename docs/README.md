@@ -107,7 +107,8 @@ optional `-v ...:/corpus` in the README above.
 
 ```bash
 uv sync
-uv run uvicorn knowledge_assistant.main:app --app-dir src --reload
+cp .env.example .env
+uv run uvicorn knowledge_assistant.main:app --reload
 uv run ruff check . && uv run ruff format --check .
 uv run pytest
 ```
@@ -120,6 +121,32 @@ uv run pytest tests/integration -q
 ```
 
 (`TEST_DATABASE_URL` is set in `.env.example`; ensure `.env` exists or export it.)
+
+## Retrieval service (Spec 03)
+
+Install retrieval extras (cross-encoder reranker) once:
+
+```bash
+uv sync --group retrieval
+```
+
+Single-question probe (live Ollama + PostgreSQL index). Use a **live** ingest (not
+`--deterministic`) so index metadata matches `OLLAMA_EMBED_MODEL`:
+
+```bash
+docker compose up -d db
+ollama pull nomic-embed-text
+uv run python -m knowledge_assistant.ingestion.pipeline --corpus sample_docs
+uv run python -m knowledge_assistant.evaluation \
+  --caller general \
+  --question "When are badge readers serviced for the facilities team?"
+```
+
+Full retrieval assessment (35 cases, writes `docs/EVALUATION.md`):
+
+```bash
+uv run python -m knowledge_assistant.evaluation --full
+```
 
 Browse tables with pgAdmin (local dev only):
 

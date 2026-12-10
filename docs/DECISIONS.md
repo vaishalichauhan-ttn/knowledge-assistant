@@ -3,7 +3,9 @@
 ## Python 3.12 with uv
 
 Python is pinned to 3.12 (`requires-python`). `uv` manages the environment and `uv.lock` is committed
-so local and container installs resolve identical versions. Docker installs with
+so local and container installs resolve identical versions. The app uses a `src/` layout and is
+installed into the project venv in editable mode (`tool.uv.package = true`, hatchling) so
+`uv run python -m knowledge_assistant.*` works without setting `PYTHONPATH`. Docker installs with
 `uv sync --frozen --no-dev`, which fails if the lockfile is out of date.
 
 ## FastAPI and Uvicorn
@@ -29,6 +31,13 @@ Each successful ingestion publishes a full snapshot (delete + insert) and update
 The default model is `nomic-embed-text`. Ingestion calls `POST /api/embed` with batched inputs
 (`truncate=false`), prefixes document text with `search_document:`, and records the model digest from
 `POST /api/show` so tag changes without digest bumps are detectable.
+
+## Local cross-encoder reranking (Spec 03)
+
+Retrieval reranking uses `cross-encoder/ms-marco-MiniLM-L-6-v2` via `sentence-transformers` (optional
+`uv sync --group retrieval`). The model loads lazily inside the retrieval process so ingestion and API
+health checks do not download weights at startup. Evaluation records the configured reranker id in
+`docs/EVALUATION.md`.
 
 ## Docker
 

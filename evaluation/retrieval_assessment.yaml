@@ -1,0 +1,220 @@
+# Spec 03 answer key (Q1–35). Each case lists evidence_groups: groups are ANDed;
+# multiple entries in one group are acceptable alternatives (OR).
+cases:
+- id: Q1
+  caller: general
+  question: What are the office core collaboration hours?
+  evidence_groups:
+  - - doc_id: all-office-holiday-list
+      section_id: office-hours
+- id: Q2
+  caller: general
+  question: How many paid company holidays are observed in 2026?
+  evidence_groups:
+  - - doc_id: all-office-holiday-list
+      section_id: company-holidays
+- id: Q3
+  caller: general
+  question: When is the year-end office shutdown?
+  evidence_groups:
+  - - doc_id: all-office-holiday-list
+      section_id: year-end-shutdown
+- id: Q4
+  caller: general
+  question: When are badge readers serviced for facilities?
+  evidence_groups:
+  - - doc_id: all-office-holiday-list
+      section_id: notes-for-facilities-team
+- id: Q5
+  caller: general
+  question: What severity levels are defined in the incident runbook?
+  evidence_groups:
+  - - doc_id: all-incident-runbook
+      section_id: severity-levels
+- id: Q6
+  caller: general
+  question: What are incident response times?
+  evidence_groups:
+  - - doc_id: all-incident-runbook
+      section_id: response-times
+- id: Q7
+  caller: finance
+  question: What approval is needed for purchases above 10000 USD and how many vendor
+    quotes are required above 5000 USD?
+  evidence_groups:
+  - - doc_id: finance-budget-approval
+      section_id: approval-limits
+  - - doc_id: finance-budget-approval
+      section_id: vendor-quotes
+- id: Q8
+  caller: finance
+  question: When does annual budget planning start and when are department budgets
+    due?
+  evidence_groups:
+  - - doc_id: finance-budget-approval
+      section_id: annual-budget-cycle
+- id: Q9
+  caller: finance
+  question: What must a department do before overspending its budget by more than
+    10 percent?
+  evidence_groups:
+  - - doc_id: finance-budget-approval
+      section_id: overspend
+- id: Q10
+  caller: finance
+  question: What meal allowance rules apply under the travel and expense policy?
+  evidence_groups:
+  - - doc_id: finance-expense-policy
+      section_id: meal-allowance
+- id: Q11
+  caller: finance
+  question: What are the receipt requirements for expense claims?
+  evidence_groups:
+  - - doc_id: finance-expense-policy
+      section_id: receipts-and-claims
+- id: Q12
+  caller: finance
+  question: What class of air travel is permitted?
+  evidence_groups:
+  - - doc_id: finance-expense-policy
+      section_id: air-travel
+- id: Q13
+  caller: finance
+  question: What segregation of duties is required in the audit checklist?
+  evidence_groups:
+  - - doc_id: finance-audit-checklist
+      section_id: segregation-of-duties
+- id: Q14
+  caller: finance
+  question: What is the month-end close requirement in the audit checklist?
+  evidence_groups:
+  - - doc_id: finance-audit-checklist
+      section_id: month-end-close
+- id: Q15
+  caller: hr
+  question: How many days of annual leave do employees receive?
+  evidence_groups:
+  - - doc_id: hr-leave-policy
+      section_id: annual-leave
+- id: Q16
+  caller: hr
+  question: What evidence is needed for sick leave?
+  evidence_groups:
+  - - doc_id: hr-leave-policy
+      section_id: sick-leave
+- id: Q17
+  caller: hr
+  question: What parental leave entitlement is offered?
+  evidence_groups:
+  - - doc_id: hr-leave-policy
+      section_id: parental-leave
+- id: Q18
+  caller: hr
+  question: What are the stages of disciplinary action?
+  evidence_groups:
+  - - doc_id: hr-disciplinary-process
+      section_id: stages-of-action
+- id: Q19
+  caller: hr
+  question: How are disciplinary investigations conducted?
+  evidence_groups:
+  - - doc_id: hr-disciplinary-process
+      section_id: investigation
+- id: Q20
+  caller: hr
+  question: How is the salary band structure defined?
+  evidence_groups:
+  - - doc_id: hr-salary-bands
+      section_id: band-structure
+- id: Q21
+  caller: hr
+  question: How are annual bonuses calculated?
+  evidence_groups:
+  - - doc_id: hr-salary-bands
+      section_id: annual-bonus
+- id: Q22
+  caller: general
+  question: What password and access rules are in the IT security handbook?
+  evidence_groups:
+  - - doc_id: all-it-security-handbook
+      section_id: passwords-and-access
+- id: Q23
+  caller: general
+  question: What device security rules apply?
+  evidence_groups:
+  - - doc_id: all-it-security-handbook
+      section_id: devices
+- id: Q24
+  caller: general
+  question: What are the respectful workplace expectations in the code of conduct?
+  evidence_groups:
+  - - doc_id: all-code-of-conduct
+      section_id: respectful-workplace
+- id: Q25
+  caller: general
+  question: What gifts and hospitality rules apply?
+  evidence_groups:
+  - - doc_id: all-code-of-conduct
+      section_id: gifts-and-hospitality
+- id: Q26
+  caller: general
+  question: What relocation package and repayment rules apply for relocations?
+  evidence_groups:
+  - - doc_id: all-employee-handbook
+      section_id: 21-2-relocation-package
+  - - doc_id: all-employee-handbook
+      section_id: 21-3-repayment
+- id: Q27
+  caller: general
+  question: Which handbook section describes hybrid anchor days?
+  evidence_groups:
+  - - doc_id: all-employee-handbook
+      section_id: 5-1-our-hybrid-model
+- id: Q28
+  caller: general
+  question: What is the home office stipend for hybrid employees?
+  evidence_groups:
+  - - doc_id: all-employee-handbook
+      section_id: 5-4-home-office-support
+- id: Q29
+  caller: general
+  question: How should managers run remote and hybrid teams according to the handbook?
+  evidence_groups:
+  - - doc_id: all-employee-handbook
+      section_id: 24-7-managing-remote-and-hybrid-teams
+- id: Q30
+  caller: general
+  question: What does the handbook say about attendance and absence?
+  evidence_groups:
+  - - doc_id: all-employee-handbook
+      section_id: 3-3-attendance-and-absence
+- id: Q31
+  caller: finance
+  question: What is the audit schedule in the internal audit checklist?
+  evidence_groups:
+  - - doc_id: finance-audit-checklist
+      section_id: audit-schedule
+- id: Q32
+  caller: hr
+  question: When do salary reviews happen?
+  evidence_groups:
+  - - doc_id: hr-salary-bands
+      section_id: salary-reviews
+- id: Q33
+  caller: general
+  question: What escalation path is documented in the incident runbook?
+  evidence_groups:
+  - - doc_id: all-incident-runbook
+      section_id: escalation
+- id: Q34
+  caller: general
+  question: What conflicts of interest rules exist in the code of conduct?
+  evidence_groups:
+  - - doc_id: all-code-of-conduct
+      section_id: conflicts-of-interest
+- id: Q35
+  caller: general
+  question: What software installation rules are in the IT security handbook?
+  evidence_groups:
+  - - doc_id: all-it-security-handbook
+      section_id: software

@@ -24,7 +24,9 @@ async def test_ollama_identity_falls_back_to_tags() -> None:
                     "models": [
                         {
                             "name": "nomic-embed-text:latest",
-                            "digest": "0a109f422b47e3a30ba2b10eca18548e944e8a23073ee3f3e947efcf3c45e59f",
+                            "digest": (
+                                "0a109f422b47e3a30ba2b10eca18548e944e8a23073ee3f3e947efcf3c45e59f"
+                            ),
                         }
                     ]
                 },
