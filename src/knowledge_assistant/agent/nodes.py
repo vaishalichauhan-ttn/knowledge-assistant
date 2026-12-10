@@ -8,13 +8,17 @@ from typing import Literal
 
 from pydantic import ValidationError
 
+from knowledge_assistant.agent.assessment import (
+    EvidenceAssessmentError,
+    EvidenceAssessmentInvalidOutput,
+    assess_evidence_support,
+)
 from knowledge_assistant.agent.errors import AnswerWorkflowError
 from knowledge_assistant.agent.evidence import (
     citations_from_evidence_ids,
-    format_passages_for_assessment,
     merge_attempt_evidence,
 )
-from knowledge_assistant.agent.schemas import AssessDecision, RewriteDecision, RouteDecision
+from knowledge_assistant.agent.schemas import RewriteDecision, RouteDecision
 from knowledge_assistant.agent.state import GraphState
 from knowledge_assistant.api.answer import ABSTAIN_ANSWER, AnswerResult
 from knowledge_assistant.providers import (
@@ -118,24 +122,24 @@ def make_assess_node(deps: NodeDependencies):
             return GraphState()
 
         try:
-            raw = await deps.chat.assess_evidence(
+            decision = await assess_evidence_support(
+                deps.chat,
                 state["original_question"],
-                format_passages_for_assessment(evidence),
-                evidence_count=len(evidence),
+                evidence,
             )
-            decision = AssessDecision.model_validate_supported(raw, evidence_count=len(evidence))
-        except (ValidationError, json.JSONDecodeError, ValueError, ChatStructuredError) as exc:
+        except EvidenceAssessmentInvalidOutput as exc:
             raise AnswerWorkflowError("assess model output invalid") from exc
-        except ChatProviderError as exc:
+        except EvidenceAssessmentError as exc:
             raise AnswerWorkflowError("assess model unavailable") from exc
 
-        if decision.supported:
-            citations = citations_from_evidence_ids(evidence, decision.evidence_ids)
-            return GraphState(
-                result=AnswerResult(answer=decision.answer.strip(), citations=citations),
-                done=True,
-            )
-        return GraphState()
+        if decision is None or not decision.supported:
+            return GraphState()
+
+        citations = citations_from_evidence_ids(evidence, decision.evidence_ids)
+        return GraphState(
+            result=AnswerResult(answer=decision.answer.strip(), citations=citations),
+            done=True,
+        )
 
     return assess
 

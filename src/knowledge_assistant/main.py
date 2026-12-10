@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 
 import httpx
 from fastapi import FastAPI
@@ -27,7 +27,9 @@ from knowledge_assistant.api.routes import (
 from knowledge_assistant.audit import AskAuditMiddleware, AuditRecorder
 from knowledge_assistant.auth.keys import KeyRegistry
 from knowledge_assistant.config import Settings, get_settings
-from knowledge_assistant.providers import OllamaEmbedder, create_chat_model
+from knowledge_assistant.mcp.runtime import McpRuntime, configure_mcp_runtime
+from knowledge_assistant.mcp.server import create_mcp_http_bundle, wrap_mcp_http_app
+from knowledge_assistant.providers import AnswerChatModel, OllamaEmbedder, create_chat_model
 from knowledge_assistant.retrieval.ranking import CrossEncoderReranker
 from knowledge_assistant.retrieval.service import RetrievalService
 
@@ -58,50 +60,22 @@ def _register_ask_exception_handlers(app: FastAPI) -> None:
         return JSONResponse(status_code=503, content=SERVICE_UNAVAILABLE_BODY)
 
 
-def _build_chat_lifespan(
-    *,
+async def _build_retrieval_stack(
     settings: Settings,
-    registry: KeyRegistry,
-    audit_recorder: AuditRecorder,
-    injected_handler: AnswerHandlerProtocol | Callable[..., Awaitable[AnswerResult]] | None,
-) -> Callable[[FastAPI], AsyncIterator[None]]:
-    @asynccontextmanager
-    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        if injected_handler is not None or not settings.chat_enabled():
-            yield
-            return
-
-        async with (
-            httpx.AsyncClient(timeout=EMBED_HTTP_TIMEOUT_SECONDS) as embed_client,
-            httpx.AsyncClient(timeout=settings.chat_timeout_seconds) as chat_client,
-        ):
-            embedder = OllamaEmbedder(
-                settings.ollama_url,
-                settings.ollama_embed_model,
-                client=embed_client,
-            )
-            chat = create_chat_model(
-                settings.resolved_chat_provider(),
-                settings.chat_model,
-                groq_api_key=settings.groq_api_key,
-                ollama_url=settings.ollama_url,
-                timeout_seconds=settings.chat_timeout_seconds,
-                client=chat_client,
-            )
-            reranker = CrossEncoderReranker(settings.reranker_model)
-            await asyncio.to_thread(reranker.score, "startup warmup", ["warmup passage"])
-            retrieval = RetrievalService(
-                settings.database_url,
-                embedder,
-                reranker,
-            )
-            handler = build_answer_handler(retrieval, chat)
-            configure_ask_route(key_registry=registry, answer_handler=handler)
-            app.state.answer_runtime = {"retrieval": retrieval, "chat": chat}
-            logger.info("LangGraph answer handler ready (reranker preloaded)")
-            yield
-
-    return lifespan
+    embed_client: httpx.AsyncClient,
+) -> RetrievalService:
+    embedder = OllamaEmbedder(
+        settings.ollama_url,
+        settings.ollama_embed_model,
+        client=embed_client,
+    )
+    reranker = CrossEncoderReranker(settings.reranker_model)
+    await asyncio.to_thread(reranker.score, "startup warmup", ["warmup passage"])
+    return RetrievalService(
+        settings.database_url,
+        embedder,
+        reranker,
+    )
 
 
 def create_app(
@@ -110,6 +84,9 @@ def create_app(
     key_registry: KeyRegistry | None = None,
     answer_handler: AnswerHandlerProtocol | Callable[..., Awaitable[AnswerResult]] | None = None,
     audit_recorder: AuditRecorder | None = None,
+    retrieval_service: RetrievalService | None = None,
+    evidence_assessor: AnswerChatModel | None = None,
+    mcp_extra_allowed_hosts: list[str] | None = None,
 ) -> FastAPI:
     resolved_settings = settings or get_settings()
     registry = key_registry or resolved_settings.api_key_registry()
@@ -118,17 +95,55 @@ def create_app(
         resolved_settings.audit_hmac_secret
     )
 
-    lifespan = _build_chat_lifespan(
-        settings=resolved_settings,
-        registry=registry,
-        audit_recorder=recorder,
-        injected_handler=answer_handler,
-    )
+    mcp_bundle = create_mcp_http_bundle(extra_allowed_hosts=mcp_extra_allowed_hosts)
+    mcp_http_app = wrap_mcp_http_app(mcp_bundle.http_app, registry=registry, recorder=recorder)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        async with AsyncExitStack() as stack:
+            await stack.enter_async_context(mcp_bundle.session_manager.run())
+
+            retrieval = retrieval_service
+            chat = evidence_assessor
+            should_build_runtime = answer_handler is None and retrieval is None
+
+            if should_build_runtime:
+                embed_client = await stack.enter_async_context(
+                    httpx.AsyncClient(timeout=EMBED_HTTP_TIMEOUT_SECONDS)
+                )
+                retrieval = await _build_retrieval_stack(resolved_settings, embed_client)
+
+                if resolved_settings.chat_enabled():
+                    chat_client = await stack.enter_async_context(
+                        httpx.AsyncClient(timeout=resolved_settings.chat_timeout_seconds)
+                    )
+                    chat = create_chat_model(
+                        resolved_settings.resolved_chat_provider(),
+                        resolved_settings.chat_model,
+                        groq_api_key=resolved_settings.groq_api_key,
+                        ollama_url=resolved_settings.ollama_url,
+                        timeout_seconds=resolved_settings.chat_timeout_seconds,
+                        client=chat_client,
+                    )
+                    handler = build_answer_handler(retrieval, chat)
+                    configure_ask_route(key_registry=registry, answer_handler=handler)
+                    app.state.answer_runtime = {"retrieval": retrieval, "chat": chat}
+                    logger.info("LangGraph answer handler ready (reranker preloaded)")
+
+            if retrieval is not None:
+                configure_mcp_runtime(
+                    McpRuntime(retrieval=retrieval, assessor=chat, recorder=recorder)
+                )
+            else:
+                configure_mcp_runtime(None)
+
+            yield
 
     app = FastAPI(title="Secure Knowledge Assistant", lifespan=lifespan)
     _register_ask_exception_handlers(app)
     app.add_middleware(AskAuditMiddleware, recorder=recorder)
     app.include_router(router)
+    app.mount("/mcp", mcp_http_app)
     app.state.settings = resolved_settings
     app.state.key_registry = registry
     app.state.audit_recorder = recorder

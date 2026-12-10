@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "knowledge-assistant": {
+      "url": "http://127.0.0.1:8000/mcp/",
+      "headers": {
+        "Authorization": "Bearer general_key"
+      }
+    }
+  }
+}

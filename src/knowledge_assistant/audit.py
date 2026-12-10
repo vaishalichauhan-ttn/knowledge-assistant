@@ -29,6 +29,8 @@ AuditOutcome = Literal[
     "unavailable",
     "error",
     "cancelled",
+    "not_found",
+    "success",
 ]
 AuditTransport = Literal["api", "mcp"]
 AuditTeam = Literal["general", "hr", "finance"]
@@ -168,6 +170,31 @@ class AuditRecorder:
         sink: EventSink | None = None,
     ) -> AuditRecorder:
         return cls(hmac_secret=resolve_hmac_secret(configured), sink=sink)
+
+    def record_mcp(
+        self,
+        *,
+        request_id: str,
+        operation: str,
+        team: AuditTeam | None,
+        validated_query: str | None,
+        outcome: AuditOutcome,
+        http_status: int | None,
+    ) -> dict[str, Any]:
+        query: dict[str, int | str] | None = None
+        if validated_query is not None:
+            query = query_descriptor(validated_query, self._hmac_secret)
+        event = build_audit_event(
+            request_id=request_id,
+            transport="mcp",
+            operation=operation,
+            team=team,
+            query=query,
+            outcome=outcome,
+            http_status=http_status,
+        )
+        self._sink(event)
+        return event
 
     def record_ask_api(
         self,

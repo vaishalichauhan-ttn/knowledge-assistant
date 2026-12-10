@@ -178,6 +178,52 @@ curl -sS -X POST http://127.0.0.1:8000/ask \
 docker compose logs --tail=20 api
 ```
 
+## MCP server (Spec 07)
+
+Streamable HTTP MCP is mounted on the same FastAPI process at **`http://127.0.0.1:8000/mcp/`**. Every MCP
+HTTP request (initialize, discovery, and tool calls) requires the same `Authorization: Bearer <api-key>` as
+`POST /ask`. Tools call the shared retrieval service and evidence assessor directly — they do not loop back
+through `/ask`.
+
+Start the API (Compose or local Uvicorn), then run the SDK smoke from **another shell** (indexed DB plus chat
+config required for `search_knowledge`):
+
+```bash
+uv run python - <<'PY'
+import asyncio
+from mcp import ClientSession
+from mcp.client.streamable_http import streamable_http_client
+import httpx
+
+URL = "http://127.0.0.1:8000/mcp/"
+TOKEN = "YOUR_GENERAL_OR_HR_KEY"
+
+async def main() -> None:
+    headers = {"Authorization": f"Bearer {TOKEN}"}
+    async with httpx.AsyncClient(headers=headers, timeout=60.0) as http:
+        async with streamable_http_client(URL, http_client=http) as (read, write, *_):
+            async with ClientSession(read, write) as session:
+                await session.initialize()
+                tools = await session.list_tools()
+                print([t.name for t in tools.tools])
+                result = await session.call_tool("list_sources", {})
+                print(result.structured_content or result.content)
+
+asyncio.run(main())
+PY
+```
+
+**Claude Desktop:** point an MCP HTTP connector at `http://127.0.0.1:8000/mcp/` and supply the bearer token
+in the client’s auth header (or use a small local reverse proxy that injects `Authorization` if the client
+cannot set headers). SDK verification: `tests/unit/test_mcp_server.py`. Corpus-backed checks:
+`tests/integration/test_mcp_spec.py` (PostgreSQL + `sample_docs/`).
+
+Audit lines use `"transport":"mcp"`:
+
+```bash
+docker compose logs api | grep '"transport":"mcp"'
+```
+
 ## Local development
 
 ```bash
