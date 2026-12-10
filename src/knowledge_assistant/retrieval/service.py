@@ -14,6 +14,11 @@ from typing import TYPE_CHECKING
 
 import psycopg
 
+from knowledge_assistant.auth.policy import (
+    CallerTeam,
+    UnauthorizedCallerError,
+    authorized_teams_for_caller,
+)
 from knowledge_assistant.config import EMBEDDING_DIMENSION
 from knowledge_assistant.providers import (
     Embedder,
@@ -24,11 +29,6 @@ from knowledge_assistant.retrieval import store
 from knowledge_assistant.retrieval.errors import InvalidRetrievalRequestError, RetrievalError
 from knowledge_assistant.retrieval.ranking import Reranker, build_rerank_passage
 from knowledge_assistant.retrieval.types import Evidence, HydratedCandidate, SourceSummary
-from knowledge_assistant.security import (
-    CallerTeam,
-    UnauthorizedCallerError,
-    authorized_teams_for_caller,
-)
 
 if TYPE_CHECKING:
     from knowledge_assistant.retrieval.types import SearchSnapshot

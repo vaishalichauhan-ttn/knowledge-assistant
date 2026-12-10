@@ -8,8 +8,12 @@
 │   ├── main.py                 # FastAPI app
 │   ├── config.py               # DATABASE_URL, OLLAMA_* settings
 │   ├── providers.py            # Ollama embedding adapter + test doubles
-│   ├── security.py             # Caller team authorization for retrieval
-│   ├── api/routes.py           # REST routes (GET /health)
+│   ├── auth/
+│   │   ├── keys.py               # Bearer API key registry (SHA-256 digests)
+│   │   └── policy.py             # Caller team authorization for retrieval
+│   ├── api/
+│   │   ├── routes.py             # REST routes (GET /health, POST /ask)
+│   │   └── answer.py             # Answer handler contract and citation mapping
 │   ├── ingestion/
 │   │   ├── parser.py           # Front matter, versioning, section split, sanitize
 │   │   ├── sanitizer.py        # Prompt-injection pattern removal (fixture scope)
@@ -35,7 +39,7 @@
 
 | Service | Role |
 |---|---|
-| `api` | Uvicorn on `127.0.0.1:8000`; public `GET /health`. |
+| `api` | Uvicorn on `127.0.0.1:8000`; public `GET /health`, bearer-protected `POST /ask`. |
 | `db` | PostgreSQL 16 + pgvector; named volume `pgdata`. |
 | `pgadmin` | Web UI on `127.0.0.1:5050` (`profiles: tools`); pre-registers server `db`. |
 | `ingest` | One-off index build (`profiles: ingest`); mounts `./sample_docs` → `/corpus`. |

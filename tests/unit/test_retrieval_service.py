@@ -4,12 +4,12 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
+from knowledge_assistant.auth.policy import authorized_teams_for_caller
 from knowledge_assistant.providers import DeterministicEmbedder, MalformedEmbedder
 from knowledge_assistant.retrieval.errors import InvalidRetrievalRequestError, RetrievalError
 from knowledge_assistant.retrieval.ranking import FailingReranker, FakeReranker
 from knowledge_assistant.retrieval.service import RetrievalService
 from knowledge_assistant.retrieval.types import HydratedCandidate
-from knowledge_assistant.security import authorized_teams_for_caller
 
 
 @pytest.fixture

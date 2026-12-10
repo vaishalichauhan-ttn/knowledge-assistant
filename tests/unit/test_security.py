@@ -4,11 +4,11 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from knowledge_assistant.retrieval import store
-from knowledge_assistant.security import (
+from knowledge_assistant.auth.policy import (
     UnauthorizedCallerError,
     authorized_teams_for_caller,
 )
+from knowledge_assistant.retrieval import store
 
 
 @pytest.mark.parametrize(

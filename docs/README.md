@@ -103,6 +103,42 @@ This came from bind-mounting `./sample_docs` on macOS. **Default ingest no longe
 uses `/app/sample_docs` from the image. Rebuild after corpus changes, or use **host ingest** /
 optional `-v ...:/corpus` in the README above.
 
+## Authenticated ask API (Spec 04)
+
+```text
+Client ──Bearer──► api/routes.py (POST /ask)
+                      │
+                      ├─► auth/keys.py     resolve team (before body parse)
+                      ├─► validate question JSON
+                      └─► injected answer(caller, question) → citations (no bodies)
+```
+
+`POST /ask` requires `Authorization: Bearer <api-key>` and a JSON body `{"question":"..."}`.
+The running app returns `503` with `{"error":"Knowledge service unavailable"}` until a LangGraph
+answer workflow is wired as the injected handler.
+
+Set team bearer secrets in `.env` (see `.env.example`). For a one-off HR key:
+
+```bash
+python - <<'PY'
+import secrets
+print("API_KEY_HR=", secrets.token_urlsafe(32))
+PY
+```
+
+Paste the line into `.env`, restart Uvicorn, then:
+
+```bash
+curl -sS -X POST http://127.0.0.1:8000/ask \
+  -H "Authorization: Bearer YOUR_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"question":"How many days of annual leave do full-time employees get?"}'
+# {"error":"Knowledge service unavailable"}   # expected before LangGraph is connected
+```
+
+`GET /health` stays public. Revoke a key with `API_KEY_<TEAM>_REVOKED=true` and restart the API
+process.
+
 ## Local development
 
 ```bash

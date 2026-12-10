@@ -1,4 +1,4 @@
-"""Team authorization helpers for retrieval (extended in later specs)."""
+"""Caller team authorization for retrieval and answer dispatch."""
 
 from typing import Literal
 

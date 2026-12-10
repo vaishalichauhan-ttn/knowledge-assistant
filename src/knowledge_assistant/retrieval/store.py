@@ -12,6 +12,7 @@ import psycopg
 from pgvector.psycopg import register_vector
 from psycopg.rows import dict_row
 
+from knowledge_assistant.auth.policy import CallerTeam, authorized_teams_for_caller
 from knowledge_assistant.config import EMBEDDING_DIMENSION, INGESTION_ADVISORY_LOCK_KEY
 from knowledge_assistant.ingestion.parser import (
     ChunkingMode,
@@ -26,7 +27,6 @@ from knowledge_assistant.retrieval.types import (
     SearchSnapshot,
     SourceSummary,
 )
-from knowledge_assistant.security import CallerTeam, authorized_teams_for_caller
 
 logger = logging.getLogger(__name__)
 
