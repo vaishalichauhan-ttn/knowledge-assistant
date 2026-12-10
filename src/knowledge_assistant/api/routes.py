@@ -22,6 +22,7 @@ from knowledge_assistant.api.errors import (
     AskServiceUnavailable,
     AskUnauthorized,
 )
+from knowledge_assistant.audit import get_ask_audit_state
 from knowledge_assistant.auth.keys import KeyRegistry
 from knowledge_assistant.auth.policy import CallerTeam
 
@@ -107,7 +108,14 @@ def configure_ask_route(*, key_registry: KeyRegistry, answer_handler: Any | None
     _route_state.answer_handler = answer_handler
 
 
+def _attach_audit_team(request: Request, team: CallerTeam) -> None:
+    audit = get_ask_audit_state(request)
+    if audit is not None:
+        audit.team = team
+
+
 def require_caller_team(
+    request: Request,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Security(bearer_scheme)],
 ) -> CallerTeam:
     if credentials is None:
@@ -116,6 +124,7 @@ def require_caller_team(
     team = _route_state.key_registry.resolve_bearer_token(header_value)
     if team is None:
         raise AskUnauthorized()
+    _attach_audit_team(request, team)
     return team
 
 
@@ -133,6 +142,9 @@ async def resolve_ask_context(
         body = AskRequest.model_validate(payload)
     except ValidationError as exc:
         raise AskInvalidQuestion() from exc
+    audit = get_ask_audit_state(request)
+    if audit is not None:
+        audit.validated_question = body.question
     return AskContext(caller=caller, question=body.question)
 
 

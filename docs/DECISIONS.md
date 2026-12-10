@@ -39,6 +39,13 @@ Retrieval reranking uses `cross-encoder/ms-marco-MiniLM-L-6-v2` via `sentence-tr
 health checks do not download weights at startup. Evaluation records the configured reranker id in
 `docs/EVALUATION.md`.
 
+## Audit query fingerprints (Spec 05)
+
+Each authenticated, validated `POST /ask` question is logged as a length plus HMAC-SHA256
+fingerprint using `AUDIT_HMAC_SECRET`, separate from bearer API keys. The fingerprint supports
+correlating repeated questions across requests; it does not allow recovering the original text.
+When the secret is unset, the API uses a process-local random secret (fingerprints reset on restart).
+
 ## Docker
 
 - `python:3.12-slim` base; `uv` is copied from its official image.

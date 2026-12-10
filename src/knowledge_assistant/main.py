@@ -19,6 +19,7 @@ from knowledge_assistant.api.routes import (
     configure_ask_route,
     router,
 )
+from knowledge_assistant.audit import AskAuditMiddleware, AuditRecorder
 from knowledge_assistant.auth.keys import KeyRegistry
 from knowledge_assistant.config import Settings, get_settings
 
@@ -49,16 +50,22 @@ def create_app(
     settings: Settings | None = None,
     key_registry: KeyRegistry | None = None,
     answer_handler: AnswerHandlerProtocol | Callable[..., Awaitable[AnswerResult]] | None = None,
+    audit_recorder: AuditRecorder | None = None,
 ) -> FastAPI:
     resolved_settings = settings or get_settings()
     registry = key_registry or resolved_settings.api_key_registry()
     configure_ask_route(key_registry=registry, answer_handler=answer_handler)
+    recorder = audit_recorder or AuditRecorder.from_configured_secret(
+        resolved_settings.audit_hmac_secret
+    )
 
     app = FastAPI(title="Secure Knowledge Assistant")
     _register_ask_exception_handlers(app)
+    app.add_middleware(AskAuditMiddleware, recorder=recorder)
     app.include_router(router)
     app.state.settings = resolved_settings
     app.state.key_registry = registry
+    app.state.audit_recorder = recorder
     return app
 
 

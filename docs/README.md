@@ -139,6 +139,31 @@ curl -sS -X POST http://127.0.0.1:8000/ask \
 `GET /health` stays public. Revoke a key with `API_KEY_<TEAM>_REVOKED=true` and restart the API
 process.
 
+## Audit logging (Spec 05)
+
+Every external `POST /ask` emits one sanitized JSON line on the API process stdout (credentials,
+raw questions, answers, and exception text are never logged). Optional `AUDIT_HMAC_SECRET` stabilizes
+query fingerprints across restarts.
+
+Inspect audit lines from Compose:
+
+```bash
+docker compose logs api | grep '"transport":"api"'
+```
+
+Example local check (no key → `unauthorized`, general key + valid question → `unavailable` before
+LangGraph):
+
+```bash
+docker compose up api --build -d --wait
+curl -sS -X POST http://127.0.0.1:8000/ask -H 'Content-Type: application/json' -d '{"question":"test"}'
+curl -sS -X POST http://127.0.0.1:8000/ask \
+  -H 'Authorization: Bearer general_key' \
+  -H 'Content-Type: application/json' \
+  -d '{"question":"How many days of annual leave?"}'
+docker compose logs --tail=20 api
+```
+
 ## Local development
 
 ```bash

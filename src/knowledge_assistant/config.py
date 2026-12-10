@@ -30,6 +30,7 @@ class Settings(BaseSettings):
     api_key_general_revoked: bool = Field(default=False, alias="API_KEY_GENERAL_REVOKED")
     api_key_hr_revoked: bool = Field(default=False, alias="API_KEY_HR_REVOKED")
     api_key_finance_revoked: bool = Field(default=False, alias="API_KEY_FINANCE_REVOKED")
+    audit_hmac_secret: str = Field(default="", alias="AUDIT_HMAC_SECRET")
 
     @model_validator(mode="after")
     def validate_api_key_registry(self) -> Self:
