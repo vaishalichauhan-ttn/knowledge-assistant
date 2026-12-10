@@ -114,8 +114,9 @@ Client ──Bearer──► api/routes.py (POST /ask)
 ```
 
 `POST /ask` requires `Authorization: Bearer <api-key>` and a JSON body `{"question":"..."}`.
-The running app returns `503` with `{"error":"Knowledge service unavailable"}` until a LangGraph
-answer workflow is wired as the injected handler.
+With `CHAT_PROVIDER`, `CHAT_MODEL`, Ollama embed/rerank deps, and a published index, the API wires
+the LangGraph answer workflow automatically at startup. Without chat configuration it returns
+`503` with `{"error":"Knowledge service unavailable"}`.
 
 Set team bearer secrets in `.env` (see `.env.example`). For a one-off HR key:
 
@@ -133,8 +134,21 @@ curl -sS -X POST http://127.0.0.1:8000/ask \
   -H "Authorization: Bearer YOUR_KEY" \
   -H "Content-Type: application/json" \
   -d '{"question":"How many days of annual leave do full-time employees get?"}'
-# {"error":"Knowledge service unavailable"}   # expected before LangGraph is connected
+# {"error":"Knowledge service unavailable"}   # expected when CHAT_PROVIDER is unset
 ```
+
+Spec 06 live smoke (indexed corpus, `CHAT_PROVIDER` + model, assessment keys):
+
+```bash
+for key in hr_key general_key; do
+  curl -sS -w '\nHTTP %{http_code}\n' http://127.0.0.1:8000/ask \
+    -H "Authorization: Bearer $key" -H 'Content-Type: application/json' \
+    -d '{"question":"What is the salary range for Band C?"}'
+done
+```
+
+Record provider/model and responses in your run notes; mocked graph tests live in
+`tests/unit/test_answer_workflow.py`.
 
 `GET /health` stays public. Revoke a key with `API_KEY_<TEAM>_REVOKED=true` and restart the API
 process.

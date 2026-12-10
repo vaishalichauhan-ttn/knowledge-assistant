@@ -7,7 +7,7 @@
 ├── src/knowledge_assistant/
 │   ├── main.py                 # FastAPI app
 │   ├── config.py               # DATABASE_URL, OLLAMA_* settings
-│   ├── providers.py            # Ollama embedding adapter + test doubles
+│   ├── providers.py            # Ollama embedding + chat adapters + test doubles
 │   ├── auth/
 │   │   ├── keys.py               # Bearer API key registry (SHA-256 digests)
 │   │   └── policy.py             # Caller team authorization for retrieval
@@ -25,7 +25,7 @@
 │   ├── evaluation/             # Retrieval-only CLI + assessment loader
 │   ├── migrations/
 │   │   └── 001_knowledge_index.sql
-│   ├── agent/                  # (reserved)
+│   ├── agent/                  # LangGraph answer workflow (Spec 06)
 │   └── mcp/                    # (reserved)
 ├── sample_docs/                # Assessment corpus (not in Git until supplied)
 ├── data/                       # Generated runtime data (ignored by Git)

@@ -1,0 +1,98 @@
+"""Compiled LangGraph answer workflow (Spec 06)."""
+
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable
+
+from langgraph.graph import END, StateGraph
+
+from knowledge_assistant.agent.nodes import (
+    NodeDependencies,
+    assess_branch,
+    finish_node,
+    make_assess_node,
+    make_retrieve_node,
+    make_rewrite_node,
+    make_route_node,
+    refuse_node,
+    rewrite_branch,
+)
+from knowledge_assistant.agent.state import GraphState, initial_state
+from knowledge_assistant.api.answer import ABSTAIN_ANSWER, AnswerHandler, AnswerResult
+from knowledge_assistant.auth.policy import CallerTeam
+from knowledge_assistant.providers import AnswerChatModel
+from knowledge_assistant.retrieval.service import RetrievalService
+
+RefusalResult = AnswerResult(answer=ABSTAIN_ANSWER, citations=[])
+
+
+def _route_branch(state: GraphState) -> str:
+    if state.get("done"):
+        return "finish"
+    return "retrieve"
+
+
+def compile_answer_graph(
+    retrieval: RetrievalService,
+    chat: AnswerChatModel,
+):
+    deps = NodeDependencies(retrieval, chat)
+    graph = StateGraph(GraphState)
+    graph.add_node("route", make_route_node(deps))
+    graph.add_node("retrieve", make_retrieve_node(deps))
+    graph.add_node("assess", make_assess_node(deps))
+    graph.add_node("rewrite", make_rewrite_node(deps))
+    graph.add_node("refuse", refuse_node)
+    graph.add_node("finish", finish_node)
+
+    graph.set_entry_point("route")
+    graph.add_conditional_edges(
+        "route",
+        _route_branch,
+        {"finish": "finish", "retrieve": "retrieve"},
+    )
+    graph.add_edge("retrieve", "assess")
+    graph.add_conditional_edges(
+        "assess",
+        assess_branch,
+        {"finish": "finish", "rewrite": "rewrite", "refuse": "refuse"},
+    )
+    graph.add_conditional_edges(
+        "rewrite",
+        rewrite_branch,
+        {"finish": "finish", "retrieve": "retrieve"},
+    )
+    graph.add_edge("refuse", "finish")
+    graph.add_edge("finish", END)
+    return graph.compile()
+
+
+async def invoke_answer_graph(
+    compiled,
+    caller: CallerTeam,
+    question: str,
+) -> AnswerResult:
+    final = await compiled.ainvoke(initial_state(caller, question))
+    result = final.get("result")
+    if isinstance(result, AnswerResult):
+        return result
+    return RefusalResult
+
+
+def build_answer_handler(
+    retrieval: RetrievalService,
+    chat: AnswerChatModel,
+) -> AnswerHandler:
+    compiled = compile_answer_graph(retrieval, chat)
+
+    async def handler(caller: CallerTeam, question: str) -> AnswerResult:
+        return await invoke_answer_graph(compiled, caller, question)
+
+    return handler
+
+
+def build_answer_handler_factory(
+    retrieval: RetrievalService,
+    chat: AnswerChatModel,
+) -> Callable[[CallerTeam, str], Awaitable[AnswerResult]]:
+    return build_answer_handler(retrieval, chat)

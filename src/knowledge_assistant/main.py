@@ -1,11 +1,16 @@
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+import asyncio
+import logging
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 
+import httpx
 from fastapi import FastAPI
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
+from knowledge_assistant.agent.graph import build_answer_handler
 from knowledge_assistant.api.answer import AnswerHandlerProtocol, AnswerResult
 from knowledge_assistant.api.errors import (
     AskInvalidQuestion,
@@ -22,6 +27,14 @@ from knowledge_assistant.api.routes import (
 from knowledge_assistant.audit import AskAuditMiddleware, AuditRecorder
 from knowledge_assistant.auth.keys import KeyRegistry
 from knowledge_assistant.config import Settings, get_settings
+from knowledge_assistant.providers import OllamaEmbedder, create_chat_model
+from knowledge_assistant.retrieval.ranking import CrossEncoderReranker
+from knowledge_assistant.retrieval.service import RetrievalService
+
+logger = logging.getLogger(__name__)
+
+# Ollama embed + first reranker load can exceed chat-only timeouts (Docker cold start).
+EMBED_HTTP_TIMEOUT_SECONDS = 120.0
 
 
 def _register_ask_exception_handlers(app: FastAPI) -> None:
@@ -45,6 +58,52 @@ def _register_ask_exception_handlers(app: FastAPI) -> None:
         return JSONResponse(status_code=503, content=SERVICE_UNAVAILABLE_BODY)
 
 
+def _build_chat_lifespan(
+    *,
+    settings: Settings,
+    registry: KeyRegistry,
+    audit_recorder: AuditRecorder,
+    injected_handler: AnswerHandlerProtocol | Callable[..., Awaitable[AnswerResult]] | None,
+) -> Callable[[FastAPI], AsyncIterator[None]]:
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        if injected_handler is not None or not settings.chat_enabled():
+            yield
+            return
+
+        async with (
+            httpx.AsyncClient(timeout=EMBED_HTTP_TIMEOUT_SECONDS) as embed_client,
+            httpx.AsyncClient(timeout=settings.chat_timeout_seconds) as chat_client,
+        ):
+            embedder = OllamaEmbedder(
+                settings.ollama_url,
+                settings.ollama_embed_model,
+                client=embed_client,
+            )
+            chat = create_chat_model(
+                settings.resolved_chat_provider(),
+                settings.chat_model,
+                groq_api_key=settings.groq_api_key,
+                ollama_url=settings.ollama_url,
+                timeout_seconds=settings.chat_timeout_seconds,
+                client=chat_client,
+            )
+            reranker = CrossEncoderReranker(settings.reranker_model)
+            await asyncio.to_thread(reranker.score, "startup warmup", ["warmup passage"])
+            retrieval = RetrievalService(
+                settings.database_url,
+                embedder,
+                reranker,
+            )
+            handler = build_answer_handler(retrieval, chat)
+            configure_ask_route(key_registry=registry, answer_handler=handler)
+            app.state.answer_runtime = {"retrieval": retrieval, "chat": chat}
+            logger.info("LangGraph answer handler ready (reranker preloaded)")
+            yield
+
+    return lifespan
+
+
 def create_app(
     *,
     settings: Settings | None = None,
@@ -59,7 +118,14 @@ def create_app(
         resolved_settings.audit_hmac_secret
     )
 
-    app = FastAPI(title="Secure Knowledge Assistant")
+    lifespan = _build_chat_lifespan(
+        settings=resolved_settings,
+        registry=registry,
+        audit_recorder=recorder,
+        injected_handler=answer_handler,
+    )
+
+    app = FastAPI(title="Secure Knowledge Assistant", lifespan=lifespan)
     _register_ask_exception_handlers(app)
     app.add_middleware(AskAuditMiddleware, recorder=recorder)
     app.include_router(router)

@@ -40,6 +40,12 @@ services:
     environment:
       DATABASE_URL: ${DATABASE_URL_DOCKER}
       OLLAMA_URL: ${OLLAMA_URL_DOCKER}
+      HF_HOME: /app/data/hf-cache
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      db:
+        condition: service_healthy
 
   ingest:
     build: .

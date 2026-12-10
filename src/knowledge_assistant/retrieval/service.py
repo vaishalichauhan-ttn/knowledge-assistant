@@ -10,6 +10,7 @@ team predicate without embedding or reranking.
 from __future__ import annotations
 
 import asyncio
+import uuid
 from typing import TYPE_CHECKING
 
 import psycopg
@@ -28,7 +29,12 @@ from knowledge_assistant.providers import (
 from knowledge_assistant.retrieval import store
 from knowledge_assistant.retrieval.errors import InvalidRetrievalRequestError, RetrievalError
 from knowledge_assistant.retrieval.ranking import Reranker, build_rerank_passage
-from knowledge_assistant.retrieval.types import Evidence, HydratedCandidate, SourceSummary
+from knowledge_assistant.retrieval.types import (
+    Evidence,
+    HydratedCandidate,
+    SearchResult,
+    SourceSummary,
+)
 
 if TYPE_CHECKING:
     from knowledge_assistant.retrieval.types import SearchSnapshot
@@ -84,6 +90,16 @@ class RetrievalService:
         *,
         limit: int = 5,
     ) -> list[Evidence]:
+        result = await self.search_with_build(caller, question, limit=limit)
+        return result.evidence
+
+    async def search_with_build(
+        self,
+        caller: str,
+        question: str,
+        *,
+        limit: int = 5,
+    ) -> SearchResult:
         caller_team = validate_caller(caller)
         trimmed = normalize_question(question)
         search_limit = normalize_search_limit(limit)
@@ -104,8 +120,9 @@ class RetrievalService:
             query_vector,
         )
 
+        build_id = _coerce_build_id(snapshot.build_id)
         if not snapshot.candidates:
-            return []
+            return SearchResult(build_id=build_id, evidence=[])
 
         await self._check_cancelled()
         passages = [
@@ -128,7 +145,8 @@ class RetrievalService:
             raise RetrievalError("reranker", "reranker returned unexpected score count")
 
         ranked = _sort_reranked(snapshot.candidates, scores)
-        return [candidate.to_evidence() for candidate in ranked[:search_limit]]
+        evidence = [candidate.to_evidence() for candidate in ranked[:search_limit]]
+        return SearchResult(build_id=build_id, evidence=evidence)
 
     async def get_section(
         self,
@@ -234,6 +252,12 @@ class RetrievalService:
         current = asyncio.current_task()
         if current is not None and current.cancelling() > 0:
             raise asyncio.CancelledError
+
+
+def _coerce_build_id(value: object) -> uuid.UUID:
+    if isinstance(value, uuid.UUID):
+        return value
+    return uuid.UUID(str(value))
 
 
 def _sort_reranked(

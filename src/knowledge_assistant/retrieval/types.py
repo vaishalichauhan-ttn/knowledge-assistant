@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from dataclasses import dataclass
 from datetime import date
 
@@ -51,6 +52,14 @@ class HydratedCandidate:
             section_heading=self.section_heading,
             body=self.body,
         )
+
+
+@dataclass(frozen=True, slots=True)
+class SearchResult:
+    """Authorized reranked evidence plus published build identity."""
+
+    build_id: uuid.UUID
+    evidence: list[Evidence]
 
 
 @dataclass(frozen=True, slots=True)
