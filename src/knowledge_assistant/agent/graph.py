@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 
 from langgraph.graph import END, StateGraph
 
@@ -68,6 +69,20 @@ def compile_answer_graph(
     return graph.compile()
 
 
+def write_answer_graph_png(
+    output_path: str | Path,
+    *,
+    retrieval: RetrievalService,
+    chat: AnswerChatModel,
+) -> Path:
+    """Render the compiled answer workflow graph to a PNG file (Mermaid via LangGraph)."""
+    path = Path(output_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    compiled = compile_answer_graph(retrieval, chat)
+    compiled.get_graph().draw_mermaid_png(output_file_path=str(path))
+    return path
+
+
 async def invoke_answer_graph(
     compiled,
     caller: CallerTeam,
@@ -125,3 +140,24 @@ def build_answer_handler_factory(
     chat: AnswerChatModel,
 ) -> Callable[[CallerTeam, str], Awaitable[AnswerResult]]:
     return build_answer_handler(retrieval, chat)
+
+
+if __name__ == "__main__":
+    import argparse
+    from unittest.mock import MagicMock
+
+    parser = argparse.ArgumentParser(description="Export the compiled answer LangGraph as PNG.")
+    parser.add_argument(
+        "-o",
+        "--output",
+        type=Path,
+        default=Path("docs/langgraph-answer-workflow.png"),
+        help="Output PNG path (default: docs/langgraph-answer-workflow.png)",
+    )
+    args = parser.parse_args()
+    written = write_answer_graph_png(
+        args.output,
+        retrieval=MagicMock(),
+        chat=MagicMock(),
+    )
+    print(written)

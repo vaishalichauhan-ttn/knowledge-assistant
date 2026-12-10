@@ -23,7 +23,7 @@ uv run python -m knowledge_assistant.evaluation suite \
   --output evaluation_report/local
 ```
 
-Fixtures default to `src/knowledge_assistant/evaluation/EVALUATION/`; suite reports go under
+Fixtures default to `src/knowledge_assistant/evaluation/test_criteria/`; suite reports go under
 `evaluation_report/` via `--output`.
 
 Resolve the three assessment credentials from local configuration. Persist only caller aliases such as `hr`, `finance` and `general`. Use the specified caller for each row and General wherever any key is acceptable. Keep stable case IDs. Separate editorial hints from question text, including the parenthetical in Q44. Send only the question or tool arguments to the server. A tracked grading fixture may map expected facts and accepted section IDs to each case. Validate it against the supplied case inventory before starting.
