@@ -226,15 +226,18 @@ def get_ask_audit_state(request: Request) -> AskAuditState | None:
     return getattr(request.state, "ask_audit", None)
 
 
+_ASK_AUDIT_PATHS = frozenset({"/ask", "/ask/stream"})
+
+
 class AskAuditMiddleware(BaseHTTPMiddleware):
-    """Record exactly one audit event per POST /ask."""
+    """Record exactly one audit event per POST /ask and POST /ask/stream."""
 
     def __init__(self, app: Any, *, recorder: AuditRecorder) -> None:
         super().__init__(app)
         self._recorder = recorder
 
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
-        if request.method != "POST" or request.url.path != "/ask":
+        if request.method != "POST" or request.url.path not in _ASK_AUDIT_PATHS:
             return await call_next(request)
 
         state = AskAuditState(request_id=str(uuid.uuid4()))
@@ -249,6 +252,19 @@ class AskAuditMiddleware(BaseHTTPMiddleware):
             self._recorder.record_ask_api(state, outcome="error", http_status=None)
             raise
 
+        if (
+            request.url.path == "/ask/stream"
+            and response.status_code == 200
+            and response.media_type == "text/event-stream"
+        ):
+            if not getattr(request.state, "ask_audit_finalized", False):
+                self._recorder.record_ask_api(
+                    state,
+                    outcome="error",
+                    http_status=response.status_code,
+                )
+            return response
+
         body_bytes = b""
         async for chunk in response.body_iterator:
             body_bytes += chunk
@@ -261,6 +277,15 @@ class AskAuditMiddleware(BaseHTTPMiddleware):
                     parsed_body = loaded
             except json.JSONDecodeError:
                 parsed_body = None
+
+        if getattr(request.state, "ask_audit_finalized", False):
+            return Response(
+                content=body_bytes,
+                status_code=response.status_code,
+                headers=dict(response.headers),
+                media_type=response.media_type,
+                background=response.background,
+            )
 
         outcome = outcome_for_http_response(response.status_code, parsed_body)
         self._recorder.record_ask_api(

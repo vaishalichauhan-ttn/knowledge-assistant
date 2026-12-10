@@ -14,6 +14,7 @@ from knowledge_assistant.agent.assessment import (
     assess_evidence_support,
 )
 from knowledge_assistant.agent.errors import AnswerWorkflowError
+from knowledge_assistant.agent.progress import emit_progress
 from knowledge_assistant.agent.evidence import (
     citations_from_evidence_ids,
     merge_attempt_evidence,
@@ -69,6 +70,7 @@ def make_route_node(deps: NodeDependencies):
 def make_retrieve_node(deps: NodeDependencies):
     async def retrieve(state: GraphState) -> GraphState:
         await _check_cancelled()
+        await emit_progress("retrieving")
         if state.get("search_count", 0) >= 2:
             raise AnswerWorkflowError("search limit exceeded")
         try:
@@ -117,6 +119,7 @@ def _assessment_evidence(state: GraphState) -> list[Evidence]:
 def make_assess_node(deps: NodeDependencies):
     async def assess(state: GraphState) -> GraphState:
         await _check_cancelled()
+        await emit_progress("assessing")
         evidence = _assessment_evidence(state)
         if not evidence:
             return GraphState()

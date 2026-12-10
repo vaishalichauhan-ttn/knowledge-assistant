@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import json
 import math
 from abc import ABC, abstractmethod
@@ -367,9 +369,15 @@ class OllamaChatModel:
         try:
             response = await client.post(f"{self._base_url}/api/chat", json=payload)
             response.raise_for_status()
+        except asyncio.CancelledError:
+            raise
         except httpx.HTTPError as exc:
             raise ChatProviderError("ollama chat request failed") from exc
-        body = response.json()
+        try:
+            body = response.json()
+        finally:
+            with contextlib.suppress(Exception):
+                await response.aclose()
         message = body.get("message")
         if not isinstance(message, dict):
             raise ChatStructuredError("ollama chat response missing message")
@@ -444,9 +452,15 @@ class GroqChatModel:
                 json=payload,
             )
             response.raise_for_status()
+        except asyncio.CancelledError:
+            raise
         except httpx.HTTPError as exc:
             raise ChatProviderError("groq chat request failed") from exc
-        body = response.json()
+        try:
+            body = response.json()
+        finally:
+            with contextlib.suppress(Exception):
+                await response.aclose()
         choices = body.get("choices")
         if not isinstance(choices, list) or not choices:
             raise ChatStructuredError("groq chat response missing choices")

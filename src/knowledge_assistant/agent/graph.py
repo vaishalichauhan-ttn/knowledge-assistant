@@ -6,6 +6,8 @@ from collections.abc import Awaitable, Callable
 
 from langgraph.graph import END, StateGraph
 
+from knowledge_assistant.agent.progress import ProgressCallback, progress_callback_scope
+
 from knowledge_assistant.agent.nodes import (
     NodeDependencies,
     assess_branch,
@@ -71,12 +73,18 @@ async def invoke_answer_graph(
     compiled,
     caller: CallerTeam,
     question: str,
+    *,
+    on_progress: ProgressCallback | None = None,
 ) -> AnswerResult:
-    final = await compiled.ainvoke(initial_state(caller, question))
+    async with progress_callback_scope(on_progress):
+        final = await compiled.ainvoke(initial_state(caller, question))
     result = final.get("result")
     if isinstance(result, AnswerResult):
         return result
     return RefusalResult
+
+
+StreamAnswerHandler = Callable[..., Awaitable[AnswerResult]]
 
 
 def build_answer_handler(
@@ -87,6 +95,28 @@ def build_answer_handler(
 
     async def handler(caller: CallerTeam, question: str) -> AnswerResult:
         return await invoke_answer_graph(compiled, caller, question)
+
+    return handler
+
+
+def build_stream_answer_handler(
+    retrieval: RetrievalService,
+    chat: AnswerChatModel,
+) -> StreamAnswerHandler:
+    compiled = compile_answer_graph(retrieval, chat)
+
+    async def handler(
+        caller: CallerTeam,
+        question: str,
+        *,
+        on_progress: ProgressCallback | None = None,
+    ) -> AnswerResult:
+        return await invoke_answer_graph(
+            compiled,
+            caller,
+            question,
+            on_progress=on_progress,
+        )
 
     return handler
 

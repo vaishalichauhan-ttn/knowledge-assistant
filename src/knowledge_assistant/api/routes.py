@@ -1,14 +1,17 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Request, Security
+from fastapi import APIRouter, Depends, Security
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
-from starlette.responses import JSONResponse
+from starlette.requests import Request
+from starlette.responses import JSONResponse, StreamingResponse
 
 from knowledge_assistant.api.answer import (
     AnswerHandlerTimeoutError,
@@ -22,7 +25,8 @@ from knowledge_assistant.api.errors import (
     AskServiceUnavailable,
     AskUnauthorized,
 )
-from knowledge_assistant.audit import get_ask_audit_state
+from knowledge_assistant.api.stream import STREAM_HEADERS, ask_stream_body
+from knowledge_assistant.audit import AuditRecorder, get_ask_audit_state
 from knowledge_assistant.auth.keys import KeyRegistry
 from knowledge_assistant.auth.policy import CallerTeam
 
@@ -98,14 +102,25 @@ class AskRouteState:
 
     key_registry: KeyRegistry
     answer_handler: Any | None = None
+    stream_answer_handler: Any | None = None
+    audit_recorder: AuditRecorder | None = None
 
 
 _route_state = AskRouteState(key_registry=KeyRegistry.from_json("{}"))
 
 
-def configure_ask_route(*, key_registry: KeyRegistry, answer_handler: Any | None) -> None:
+def configure_ask_route(
+    *,
+    key_registry: KeyRegistry,
+    answer_handler: Any | None,
+    stream_answer_handler: Any | None = None,
+    audit_recorder: AuditRecorder | None = None,
+) -> None:
     _route_state.key_registry = key_registry
     _route_state.answer_handler = answer_handler
+    _route_state.stream_answer_handler = stream_answer_handler
+    if audit_recorder is not None:
+        _route_state.audit_recorder = audit_recorder
 
 
 def _attach_audit_team(request: Request, team: CallerTeam) -> None:
@@ -205,3 +220,88 @@ async def ask(
         raise AskServiceUnavailable() from exc
 
     return JSONResponse(status_code=200, content=result.to_json_dict())
+
+
+def _resolve_stream_invoke() -> Any:
+    if _route_state.stream_answer_handler is not None:
+        return _route_state.stream_answer_handler
+    if _route_state.answer_handler is not None:
+        return _route_state.answer_handler
+    return None
+
+
+@router.post(
+    "/ask/stream",
+    responses={
+        200: {"description": "Server-Sent Events answer stream."},
+        401: {"model": ErrorResponse, "description": "Missing or invalid bearer credentials."},
+        422: {"model": ErrorResponse, "description": "Malformed or invalid question payload."},
+        503: {
+            "model": ErrorResponse,
+            "description": "Answer handler unavailable before streaming starts.",
+        },
+    },
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {
+                "application/json": {
+                    "schema": AskRequest.model_json_schema(
+                        ref_template="#/components/schemas/{model}"
+                    ),
+                }
+            },
+        },
+    },
+)
+async def ask_stream(
+    request: Request,
+    context: Annotated[AskContext, Depends(resolve_ask_context)],
+) -> StreamingResponse:
+    invoke = _resolve_stream_invoke()
+    if invoke is None:
+        raise AskServiceUnavailable()
+
+    recorder = _route_state.audit_recorder
+    if recorder is None:
+        raise AskServiceUnavailable()
+
+    audit = get_ask_audit_state(request)
+    if audit is None:
+        raise AskServiceUnavailable()
+
+    disconnect_event = asyncio.Event()
+
+    async def watch_disconnect() -> None:
+        while not disconnect_event.is_set():
+            if await request.is_disconnected():
+                disconnect_event.set()
+                return
+            await asyncio.sleep(0.05)
+
+    disconnect_watcher = asyncio.create_task(watch_disconnect())
+
+    async def stream_with_cleanup() -> AsyncIterator[bytes]:
+        try:
+            async for chunk in ask_stream_body(
+                request,
+                recorder,
+                audit,
+                context.caller,
+                context.question,
+                invoke=invoke,
+                timeout_seconds=ANSWER_HANDLER_TIMEOUT_SECONDS,
+                disconnect_event=disconnect_event,
+            ):
+                yield chunk
+        finally:
+            disconnect_watcher.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await disconnect_watcher
+
+    return StreamingResponse(
+        stream_with_cleanup(),
+        status_code=200,
+        media_type="text/event-stream",
+        headers=STREAM_HEADERS,
+    )

@@ -10,7 +10,7 @@ from fastapi import FastAPI
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from knowledge_assistant.agent.graph import build_answer_handler
+from knowledge_assistant.agent.graph import build_answer_handler, build_stream_answer_handler
 from knowledge_assistant.api.answer import AnswerHandlerProtocol, AnswerResult
 from knowledge_assistant.api.errors import (
     AskInvalidQuestion,
@@ -83,6 +83,7 @@ def create_app(
     settings: Settings | None = None,
     key_registry: KeyRegistry | None = None,
     answer_handler: AnswerHandlerProtocol | Callable[..., Awaitable[AnswerResult]] | None = None,
+    stream_answer_handler: Callable[..., Awaitable[AnswerResult]] | None = None,
     audit_recorder: AuditRecorder | None = None,
     retrieval_service: RetrievalService | None = None,
     evidence_assessor: AnswerChatModel | None = None,
@@ -90,9 +91,14 @@ def create_app(
 ) -> FastAPI:
     resolved_settings = settings or get_settings()
     registry = key_registry or resolved_settings.api_key_registry()
-    configure_ask_route(key_registry=registry, answer_handler=answer_handler)
     recorder = audit_recorder or AuditRecorder.from_configured_secret(
         resolved_settings.audit_hmac_secret
+    )
+    configure_ask_route(
+        key_registry=registry,
+        answer_handler=answer_handler,
+        stream_answer_handler=stream_answer_handler,
+        audit_recorder=recorder,
     )
 
     mcp_bundle = create_mcp_http_bundle(extra_allowed_hosts=mcp_extra_allowed_hosts)
@@ -126,7 +132,13 @@ def create_app(
                         client=chat_client,
                     )
                     handler = build_answer_handler(retrieval, chat)
-                    configure_ask_route(key_registry=registry, answer_handler=handler)
+                    stream_handler = build_stream_answer_handler(retrieval, chat)
+                    configure_ask_route(
+                        key_registry=registry,
+                        answer_handler=handler,
+                        stream_answer_handler=stream_handler,
+                        audit_recorder=recorder,
+                    )
                     app.state.answer_runtime = {"retrieval": retrieval, "chat": chat}
                     logger.info("LangGraph answer handler ready (reranker preloaded)")
 
