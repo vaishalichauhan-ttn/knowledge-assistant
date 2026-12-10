@@ -4,7 +4,7 @@ doc_id: hr-leave-policy
 team: hr
 date: 2024-02-01
 version: 1.0
-status: superseded
+status: superseded by version 2.0
 ---
 
 # Leave Policy (Old Version)

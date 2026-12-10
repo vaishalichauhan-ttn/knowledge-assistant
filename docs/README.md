@@ -3,6 +3,16 @@
 Feature specs live in [`specs/`](specs/). See [ARCHITECTURE.md](ARCHITECTURE.md) for the layout and
 [DECISIONS.md](DECISIONS.md) for technology choices.
 
+## Environment
+
+Copy the example file and edit credentials if needed:
+
+```bash
+cp .env.example .env
+```
+
+Compose loads variables with `env_file` on each service (`.env.example`, then optional `.env`). Copy the example so container overrides resolve: `cp .env.example .env`. `api` and `ingest` also set `DATABASE_URL` and `OLLAMA_URL` from `DATABASE_URL_DOCKER` / `OLLAMA_URL_DOCKER` in that same `.env` file (Compose substitution). Host-side `uv run` uses `DATABASE_URL` / `OLLAMA_URL` via `pydantic-settings`.
+
 ## Prerequisites
 
 - Docker with Compose v2
@@ -42,8 +52,6 @@ Start PostgreSQL from the repository root (use the real folder name on disk, e.g
 
 ```bash
 docker compose up -d db
-export DATABASE_URL=postgresql://knowledge:knowledge@127.0.0.1:5432/knowledge
-export OLLAMA_URL=http://127.0.0.1:11434
 uv run python -m knowledge_assistant.ingestion.pipeline --corpus sample_docs
 ```
 
@@ -84,8 +92,9 @@ docker compose run --rm -v "$PWD/sample_docs:/corpus:ro" ingest \
 Chapter-level handbook experiment (separate database recommended):
 
 ```bash
-export DATABASE_URL=postgresql://knowledge:knowledge@127.0.0.1:5432/knowledge_chapter
-uv run python -m knowledge_assistant.ingestion.pipeline --corpus sample_docs --chunking chapter
+# Use a separate DB name in `.env` or override for one command:
+DATABASE_URL=postgresql://knowledge:knowledge@127.0.0.1:5432/knowledge_chapter \
+  uv run python -m knowledge_assistant.ingestion.pipeline --corpus sample_docs --chunking chapter
 ```
 
 ### Docker error: `mkdir .../Documents/Learning: operation not permitted`
@@ -106,10 +115,11 @@ uv run pytest
 PostgreSQL integration tests need a running database:
 
 ```bash
-export TEST_DATABASE_URL=postgresql://knowledge:knowledge@127.0.0.1:5432/knowledge
 docker compose up -d db
 uv run pytest tests/integration -q
 ```
+
+(`TEST_DATABASE_URL` is set in `.env.example`; ensure `.env` exists or export it.)
 
 Browse tables with pgAdmin (local dev only):
 
@@ -118,7 +128,7 @@ docker compose --profile tools up -d db pgadmin
 open http://127.0.0.1:5050
 ```
 
-Sign in with `admin@local.dev` / `knowledge`. Open **Knowledge (db)** and enter the database password
-`knowledge` when prompted. Tables live under **Schemas → public**.
+Sign in with `PGADMIN_DEFAULT_EMAIL` / `PGADMIN_DEFAULT_PASSWORD` from `.env`. Open **Knowledge (db)** and
+enter `POSTGRES_PASSWORD` when prompted. Tables live under **Schemas → public**.
 
 After changing dependencies in `pyproject.toml`, run `uv lock` and commit `uv.lock`.

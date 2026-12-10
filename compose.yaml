@@ -1,14 +1,16 @@
+x-app-env-files: &app-env-files
+  - path: .env.example
+  - path: .env
+    required: false
+
 services:
   db:
     image: pgvector/pgvector:0.8.0-pg16
-    environment:
-      POSTGRES_USER: knowledge
-      POSTGRES_PASSWORD: knowledge
-      POSTGRES_DB: knowledge
+    env_file: *app-env-files
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U knowledge -d knowledge"]
+      test: ["CMD-SHELL", 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
       interval: 5s
       timeout: 3s
       retries: 10
@@ -17,9 +19,8 @@ services:
 
   pgadmin:
     build: ./docker/pgadmin
+    env_file: *app-env-files
     environment:
-      PGADMIN_DEFAULT_EMAIL: admin@local.dev
-      PGADMIN_DEFAULT_PASSWORD: knowledge
       PGADMIN_CONFIG_SERVER_MODE: "False"
       PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "False"
     ports:
@@ -32,21 +33,23 @@ services:
 
   api:
     build: .
+    env_file: *app-env-files
     ports:
       - "127.0.0.1:8000:8000"
     restart: unless-stopped
     environment:
-      DATABASE_URL: postgresql://knowledge:knowledge@db:5432/knowledge
+      DATABASE_URL: ${DATABASE_URL_DOCKER}
+      OLLAMA_URL: ${OLLAMA_URL_DOCKER}
 
   ingest:
     build: .
+    env_file: *app-env-files
     profiles:
       - ingest
     restart: "no"
     environment:
-      DATABASE_URL: postgresql://knowledge:knowledge@db:5432/knowledge
-      OLLAMA_URL: http://host.docker.internal:11434
-      OLLAMA_EMBED_MODEL: nomic-embed-text
+      DATABASE_URL: ${DATABASE_URL_DOCKER}
+      OLLAMA_URL: ${OLLAMA_URL_DOCKER}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:

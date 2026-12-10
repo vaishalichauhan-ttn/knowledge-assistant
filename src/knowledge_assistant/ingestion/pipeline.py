@@ -11,6 +11,7 @@ from knowledge_assistant.config import get_settings
 from knowledge_assistant.ingestion.parser import (
     ChunkingMode,
     ParseError,
+    build_query_embed_text,
     collect_sanitization_events,
     select_current_documents,
 )
@@ -102,7 +103,10 @@ async def _run_ingestion(
         if metadata.model_digest != digest_at_end:
             raise PipelineError("verify", "metadata digest does not match model")
 
-        probes = _run_probes(lock_conn, selection.documents, vectors)
+        badge_query_vectors = await embedder.embed_documents(
+            [build_query_embed_text("badge readers")]
+        )
+        probes = _run_probes(lock_conn, selection.documents, vectors, badge_query_vectors[0])
         team_counts = store.team_document_counts(lock_conn)
 
         return {
@@ -124,19 +128,56 @@ async def _run_ingestion(
         lock_conn.close()
 
 
-def _authorized_teams_for_hits(
-    conn,
+HYBRID_BADGE_READERS_DOC_ID = "all-office-holiday-list"
+HYBRID_BADGE_READERS_SECTION_ID = "notes-for-facilities-team"
+
+
+def resolve_teams_for_hits(
+    teams_by_doc: dict[str, str],
     hits: list[tuple[str, str, float]],
-) -> list[str]:
-    doc_ids = [doc_id for doc_id, _, _ in hits]
-    teams_by_doc = store.document_teams_for_ids(conn, doc_ids)
-    return [teams_by_doc[doc_id] for doc_id in doc_ids if doc_id in teams_by_doc]
+) -> tuple[frozenset[str], bool]:
+    if not hits:
+        return frozenset(), True
+    doc_ids = {doc_id for doc_id, _, _ in hits}
+    if not doc_ids <= teams_by_doc.keys():
+        return frozenset(), False
+    return frozenset(teams_by_doc[doc_id] for doc_id in doc_ids), True
+
+
+def evaluate_hr_policy_probe(
+    hits: list[tuple[str, str, float]],
+    teams_by_doc: dict[str, str],
+) -> bool:
+    teams, resolved = resolve_teams_for_hits(teams_by_doc, hits)
+    if not hits or not resolved:
+        return False
+    return "hr" in teams and teams <= frozenset({"all", "hr"})
+
+
+def evaluate_general_policy_probe(
+    hits: list[tuple[str, str, float]],
+    teams_by_doc: dict[str, str],
+) -> bool:
+    teams, resolved = resolve_teams_for_hits(teams_by_doc, hits)
+    if not hits or not resolved:
+        return False
+    return teams == frozenset({"all"})
+
+
+def hybrid_probe_includes_facilities_section(
+    fused: list[tuple[str, str, float]],
+) -> bool:
+    return any(
+        doc_id == HYBRID_BADGE_READERS_DOC_ID and section_id == HYBRID_BADGE_READERS_SECTION_ID
+        for doc_id, section_id, _score in fused
+    )
 
 
 def _run_probes(
     conn,
     documents,
     vectors: list[list[float]],
+    badge_readers_query_embedding: list[float],
 ) -> dict[str, object]:
     keyword_hits = store.keyword_search(conn, "general", "badge readers", limit=5)
     probe: dict[str, object] = {
@@ -161,15 +202,26 @@ def _run_probes(
 
     hr_keyword = store.keyword_search(conn, "hr", "policy", limit=20)
     general_keyword = store.keyword_search(conn, "general", "policy", limit=20)
-    general_teams = set(_authorized_teams_for_hits(conn, general_keyword))
-    hr_teams = set(_authorized_teams_for_hits(conn, hr_keyword))
+    hr_doc_ids = {doc_id for doc_id, _, _ in hr_keyword}
+    general_doc_ids = {doc_id for doc_id, _, _ in general_keyword}
+    all_probe_doc_ids = list(hr_doc_ids | general_doc_ids)
+    teams_by_doc = store.document_teams_for_ids(conn, all_probe_doc_ids)
     probe["general_policy_hits"] = len(general_keyword)
     probe["hr_policy_hits"] = len(hr_keyword)
-    probe["general_only_shared_teams"] = general_teams <= {"all"}
-    probe["hr_includes_restricted"] = bool(hr_teams & {"hr", "finance"} or "all" in hr_teams)
+    probe["general_policy_authorized"] = evaluate_general_policy_probe(
+        general_keyword, teams_by_doc
+    )
+    probe["hr_policy_authorized"] = evaluate_hr_policy_probe(hr_keyword, teams_by_doc)
 
-    fused = store.hybrid_search_smoke(conn, "general", "badge readers", vectors[0], limit=5)
+    fused = store.hybrid_search_smoke(
+        conn,
+        "general",
+        "badge readers",
+        badge_readers_query_embedding,
+        limit=20,
+    )
     probe["rrf_candidates"] = len(fused)
+    probe["hybrid_facilities_section_in_rrf"] = hybrid_probe_includes_facilities_section(fused)
 
     return probe
 

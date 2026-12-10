@@ -1,10 +1,16 @@
 import threading
 import uuid
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
-from knowledge_assistant.ingestion.parser import parse_document, select_current_documents
+from knowledge_assistant.ingestion.parser import (
+    ParsedDocument,
+    build_query_embed_text,
+    parse_document,
+    select_current_documents,
+)
 from knowledge_assistant.providers import (
     DeterministicEmbedder,
     EmbeddingError,
@@ -132,9 +138,98 @@ async def test_ing11_malformed_vectors_fail_before_publish(
 
 @pytest.mark.asyncio
 async def test_hybrid_rrf_smoke(db_conn, fixture_corpus: Path) -> None:
-    _selection, vectors = await _publish_fixture_corpus(db_conn, fixture_corpus)
-    fused = store.hybrid_search_smoke(db_conn, "general", "badge readers", vectors[0], limit=20)
+    await _publish_fixture_corpus(db_conn, fixture_corpus)
+    embedder = DeterministicEmbedder()
+    query_vector = (await embedder.embed_documents([build_query_embed_text("badge readers")]))[0]
+    fused = store.hybrid_search_smoke(
+        db_conn,
+        "general",
+        "badge readers",
+        query_vector,
+        limit=20,
+    )
     assert fused
+    assert any(
+        doc_id == "holiday-list" and section_id == "facilities-access-on-holidays"
+        for doc_id, section_id, _score in fused
+    )
+
+
+def _documents_with_duplicate_section(
+    documents: tuple[ParsedDocument, ...],
+) -> tuple[ParsedDocument, ...]:
+    doc = documents[0]
+    duplicate = doc.sections[0]
+    extra = replace(duplicate, ordinal=len(doc.sections) + 1)
+    patched = replace(doc, sections=doc.sections + (extra,))
+    return (patched,) + documents[1:]
+
+
+@pytest.mark.asyncio
+async def test_ing05_publish_insert_failure_rolls_back(
+    db_conn,
+    database_url: str,
+    fixture_corpus: Path,
+) -> None:
+    selection, vectors = await _publish_fixture_corpus(db_conn, fixture_corpus)
+    baseline_meta = store.fetch_metadata(db_conn)
+    assert baseline_meta is not None
+    baseline_keys = {
+        (doc.meta.doc_id, section.section_id)
+        for doc in selection.documents
+        for section in doc.sections
+    }
+    holiday = next(doc for doc in selection.documents if doc.meta.doc_id == "holiday-list")
+    facilities = next(
+        section
+        for section in holiday.sections
+        if section.section_id == "facilities-access-on-holidays"
+    )
+    baseline_body = facilities.body
+
+    bad_documents = _documents_with_duplicate_section(selection.documents)
+    bad_vectors = list(vectors) + [vectors[0]]
+
+    with pytest.raises(store.StoreError, match="publication failed"):
+        store.publish_snapshot(
+            db_conn,
+            bad_documents,
+            bad_vectors,
+            model_tag="deterministic-test",
+            model_digest="sha256:deterministic",
+            chunking_mode="subsection",
+            build_id=uuid.uuid4(),
+        )
+
+    verify_conn = store.connect(database_url)
+    try:
+        after_meta = store.fetch_metadata(verify_conn)
+        assert after_meta is not None
+        assert after_meta.build_id == baseline_meta.build_id
+        with verify_conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT doc_id, section_id
+                FROM document_sections
+                ORDER BY doc_id, section_id
+                """
+            )
+            persisted_keys = {(row["doc_id"], row["section_id"]) for row in cur.fetchall()}
+            cur.execute(
+                """
+                SELECT body
+                FROM document_sections
+                WHERE doc_id = %s AND section_id = %s
+                """,
+                ("holiday-list", "facilities-access-on-holidays"),
+            )
+            row = cur.fetchone()
+    finally:
+        verify_conn.close()
+
+    assert persisted_keys == baseline_keys
+    assert row is not None
+    assert row["body"] == baseline_body
 
 
 def test_chapter_chunking_fixture(fixture_corpus: Path) -> None:

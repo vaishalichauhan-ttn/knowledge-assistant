@@ -13,6 +13,7 @@ from knowledge_assistant.ingestion.sanitizer import SanitizationEvent, sanitize_
 ChunkingMode = Literal["subsection", "chapter"]
 VALID_TEAMS = frozenset({"all", "hr", "finance"})
 VALID_STATUSES = frozenset({"current", "superseded"})
+_SUPERSEDED_BY_VERSION = re.compile(r"^superseded\s+by\s+version\s+.+$", re.IGNORECASE)
 REQUIRED_FRONT_MATTER = ("title", "doc_id", "team", "date", "version", "status")
 
 
@@ -87,6 +88,16 @@ def build_query_embed_text(query: str) -> str:
     return f"search_query: {query}"
 
 
+def normalize_document_status(status: str, source_filename: str) -> str:
+    normalized = status.strip()
+    lowered = normalized.lower()
+    if lowered == "current":
+        return "current"
+    if lowered == "superseded" or _SUPERSEDED_BY_VERSION.match(normalized):
+        return "superseded"
+    raise ParseError(f"unknown status {status!r} in {source_filename}")
+
+
 def parse_front_matter(text: str, source_filename: str) -> DocumentFrontMatter:
     if not text.startswith("---"):
         raise ParseError(f"missing front matter in {source_filename}")
@@ -105,11 +116,9 @@ def parse_front_matter(text: str, source_filename: str) -> DocumentFrontMatter:
         raise ParseError(f"missing front matter keys {missing} in {source_filename}")
 
     team = str(raw["team"])
-    status = str(raw["status"])
+    status = normalize_document_status(str(raw["status"]), source_filename)
     if team not in VALID_TEAMS:
         raise ParseError(f"unknown team {team!r} in {source_filename}")
-    if status not in VALID_STATUSES:
-        raise ParseError(f"unknown status {status!r} in {source_filename}")
 
     parsed_date = raw["date"]
     if isinstance(parsed_date, date):

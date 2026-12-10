@@ -4,9 +4,43 @@ import pytest
 
 from knowledge_assistant.ingestion.parser import (
     ParseError,
+    normalize_document_status,
     parse_document,
     select_current_documents,
 )
+
+
+def test_superseded_by_version_status_normalized() -> None:
+    assert (
+        normalize_document_status("superseded by version 2.0", "hr_leave_policy_v1.md")
+        == "superseded"
+    )
+
+
+def test_superseded_by_version_allows_corpus_skip(tmp_path: Path) -> None:
+    content = """---
+title: Leave Policy
+doc_id: hr-leave-policy-old
+team: hr
+date: 2024-02-01
+version: 1.0
+status: superseded by version 2.0
+---
+## Annual Leave
+Old body.
+"""
+    path = tmp_path / "hr_leave_policy_v1.md"
+    path.write_text(content, encoding="utf-8")
+    current = tmp_path / "hr_leave_policy_v2.md"
+    current.write_text(
+        content.replace("hr-leave-policy-old", "hr-leave-policy")
+        .replace("superseded by version 2.0", "current")
+        .replace("Old body", "New body"),
+        encoding="utf-8",
+    )
+    selection = select_current_documents(tmp_path, "subsection")
+    assert selection.files_read == 2
+    assert selection.versions_skipped == 1
 
 
 def test_leave_policy_version_selection(fixture_corpus: Path) -> None:
